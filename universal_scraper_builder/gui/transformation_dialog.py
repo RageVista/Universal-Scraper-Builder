@@ -1,0 +1,109 @@
+"""Visual editor for ordered per-value transformations."""
+from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QPushButton, QListWidget, QDialogButtonBox, QPlainTextEdit)
+from universal_scraper_builder.core.transformations import OPERATIONS, apply_transformations, validate_transformations
+
+class TransformationDialog(QDialog):
+    def __init__(self, name, steps, sample="", parent=None):
+        super().__init__(parent)
+        self.steps = steps
+        self.setWindowTitle("Transformations — " + name)
+        self.resize(750, 560)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Steps run top to bottom on each extracted value, before URL resolution."))
+        self.items = QListWidget()
+        layout.addWidget(self.items, 1)
+        self.op = QComboBox()
+        self.op.addItems(list(OPERATIONS))
+        layout.addWidget(self.op)
+        self.a = QLineEdit()
+        self.b = QLineEdit()
+        layout.addWidget(self.a)
+        layout.addWidget(self.b)
+        self.op.currentTextChanged.connect(self.operation_changed)
+        bar = QHBoxLayout()
+        for name, action in [("Add Step", self.add), ("Update Selected", self.update_step),
+                             ("Remove", self.remove), ("Move Up", lambda: self.move(-1)),
+                             ("Move Down", lambda: self.move(1))]:
+            button = QPushButton(name)
+            button.clicked.connect(action)
+            bar.addWidget(button)
+        layout.addLayout(bar)
+        layout.addWidget(QLabel("Sample extracted value (editable)"))
+        self.sample = QLineEdit(sample)
+        layout.addWidget(self.sample)
+        layout.addWidget(QLabel("Transformed result"))
+        self.output = QPlainTextEdit()
+        self.output.setReadOnly(True)
+        self.output.setMaximumHeight(100)
+        layout.addWidget(self.output)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.sample.textChanged.connect(self.preview)
+        self.items.currentRowChanged.connect(self.selected)
+        self.operation_changed(self.op.currentText())
+        self.refresh()
+
+    def operation_changed(self, op):
+        labels = OPERATIONS[op]
+        for i, widget in enumerate((self.a, self.b)):
+            widget.setVisible(i < len(labels))
+            widget.setPlaceholderText(labels[i] if i < len(labels) else "")
+
+    def step(self):
+        op = self.op.currentText()
+        labels = OPERATIONS[op]
+        return {"op":op, **({"a":self.a.text()} if labels else {}),
+                **({"b":self.b.text()} if len(labels)>1 else {})}
+
+    def refresh(self, row=-1):
+        self.items.clear()
+        for step in self.steps:
+            self.items.addItem(step["op"] + " " + repr(step.get("a","")) + " " + repr(step.get("b","")))
+        self.items.setCurrentRow(row)
+        self.preview()
+
+    def selected(self, row):
+        if 0 <= row < len(self.steps):
+            step = self.steps[row]
+            self.op.setCurrentText(step["op"])
+            self.a.setText(step.get("a",""))
+            self.b.setText(step.get("b",""))
+
+    def add(self):
+        self.steps.append(self.step())
+        self.refresh(len(self.steps)-1)
+
+    def update_step(self):
+        row = self.items.currentRow()
+        if row >= 0:
+            self.steps[row] = self.step()
+            self.refresh(row)
+
+    def remove(self):
+        row = self.items.currentRow()
+        if row >= 0:
+            self.steps.pop(row)
+            self.refresh(min(row,len(self.steps)-1))
+
+    def move(self, delta):
+        row = self.items.currentRow()
+        target = row + delta
+        if row >= 0 and 0 <= target < len(self.steps):
+            self.steps[row], self.steps[target] = self.steps[target], self.steps[row]
+            self.refresh(target)
+
+    def preview(self, *_args):
+        try:
+            validate_transformations(self.steps)
+        except ValueError as exc:
+            self.output.setPlainText("Invalid step: " + str(exc))
+            self.buttons.button(QDialogButtonBox.Ok).setEnabled(False)
+            return
+        self.buttons.button(QDialogButtonBox.Ok).setEnabled(True)
+        try:
+            self.output.setPlainText(apply_transformations(self.sample.text(), self.steps))
+        except ValueError as exc:
+            self.output.setPlainText("Sample error: " + str(exc))

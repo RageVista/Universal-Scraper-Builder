@@ -1,6 +1,6 @@
 """Shared configuration and scraped-document models."""
 from dataclasses import dataclass, field
-from typing import Dict
+from typing import Dict, Any
 
 ROLES = (
     "actress_name", "aliases", "profile_urls", "gallery_urls",
@@ -12,7 +12,7 @@ class SiteConfig:
     name: str
     start_url: str
     fetch_mode: str = "requests"
-    selectors: Dict[str, str | dict[str, str]] = field(default_factory=dict)
+    selectors: Dict[str, str | dict[str, Any]] = field(default_factory=dict)
     max_pages: int = 1
     id: int | None = None
     record_container: str = ""

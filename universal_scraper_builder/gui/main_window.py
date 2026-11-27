@@ -20,6 +20,7 @@ from universal_scraper_builder.core.results import flatten_results, display_valu
 from .workers import Worker
 from .visual_inspector import VisualInspector
 from .workflow_builder import WorkflowBuilder
+from .transformation_dialog import TransformationDialog
 from .workflow_results import WorkflowResults
 
 LOG = logging.getLogger(__name__)
@@ -177,12 +178,13 @@ class MainWindow(QMainWindow):
         self.extraction_mode.currentIndexChanged.connect(self.sync_extraction_mode)
         self.sync_extraction_mode()
         layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
-        self.rules = QTableWidget(0, 4)
-        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type"])
+        self.rules = QTableWidget(0, 5)
+        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type", "Transformations"])
         self.rules.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.rules.setColumnWidth(0, 180)
         self.rules.setColumnWidth(2, 150)
         self.rules.setColumnWidth(3, 110)
+        self.rules.setColumnWidth(4, 140)
         self.rules.setMinimumHeight(220)
         self.rules.itemChanged.connect(self.sync_fields)
         layout.addWidget(self.rules, 1)
@@ -256,6 +258,31 @@ class MainWindow(QMainWindow):
         value_type.addItems(["auto", "text", "url"])
         value_type.setCurrentText(rule.get("value_type", "auto") if isinstance(rule, dict) else "auto")
         self.rules.setCellWidget(row, 3, value_type)
+        from copy import deepcopy
+        steps = deepcopy(rule.get("transformations", [])) if isinstance(rule, dict) else []
+        button = QPushButton(f"Edit ({len(steps)})")
+        button.steps = steps
+        button.clicked.connect(lambda checked=False, b=button: self.edit_transformations(b))
+        self.rules.setCellWidget(row, 4, button)
+
+    def edit_transformations(self, button):
+        from copy import deepcopy
+        row = next((i for i in range(self.rules.rowCount()) if self.rules.cellWidget(i, 4) is button), None)
+        if row is None:
+            return
+        name = self.rules.item(row, 0).text()
+        sample = ""
+        if self.current_page is not None:
+            from universal_scraper_builder.core.analyzer import extract
+            rule = {"selector": self.rules.item(row, 1).text(),
+                    "attribute": self.rules.cellWidget(row, 2).currentText(),
+                    "value_type": "text"}
+            data, _ = extract(self.current_page.html, self.current_page.url, {name: rule})
+            sample = next(iter(data.get(name, [])), "")
+        dialog = TransformationDialog(name, deepcopy(button.steps), sample, self)
+        if dialog.exec():
+            button.steps = dialog.steps
+            button.setText(f"Edit ({len(button.steps)})")
 
     def set_rules(self, rules):
         self.rules.blockSignals(True)
@@ -324,6 +351,10 @@ class MainWindow(QMainWindow):
                 "attribute": self.rules.cellWidget(row, 2).currentText().strip() or "auto",
                 "value_type": self.rules.cellWidget(row, 3).currentText(),
             }
+            from copy import deepcopy
+            steps = self.rules.cellWidget(row, 4).steps
+            if steps:
+                rules[name]["transformations"] = deepcopy(steps)
         return rules
 
     def _build_preview(self):
