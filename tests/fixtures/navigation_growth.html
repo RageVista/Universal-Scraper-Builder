@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Navigation test fixture</title>
+<style>body{font:18px sans-serif;margin:30px}.item{height:140px;padding:20px;margin:10px;border:1px solid #aaa}button{padding:15px}#end{height:30px}</style></head>
+<body><h1>Navigation test fixture</h1><p id="mode"></p><div id="items"></div><button id="load-more">Load More</button><div id="end"></div>
+<script>
+const mode=new URLSearchParams(location.search).get('mode')||'load';
+const items=document.getElementById('items'), button=document.getElementById('load-more');
+let busy=false, count=0;
+document.getElementById('mode').textContent='Mode: '+mode;
+function append(){for(let i=0;i<5 && count<20;i++){const el=document.createElement('div');el.className='item';el.textContent='Record '+(++count);items.appendChild(el);}if(count>=20)button.disabled=true;}
+function load(){if(busy||count>=20)return;busy=true;setTimeout(()=>{append();busy=false;},350);}
+append();
+button.onclick=load;
+if(mode==='scroll'){button.hidden=true;window.addEventListener('scroll',()=>{if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-30)load();});}
+</script></body></html>
