@@ -24,6 +24,7 @@ class Suggestion:
     score: int
     matches: int
     example: str
+    attribute: str = "auto"
 
 
 def _safe_token(token: str) -> str:
@@ -133,9 +134,11 @@ def suggest_containers(html):
             counts[element_selector(node)] += 1
     return [(selector, count) for selector, count in counts.most_common(30) if count > 1]
 
-def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestion]:
+def suggest(html: str, base_url: str, limit_per_role: int = 8, rules=None) -> list[Suggestion]:
     soup = BeautifulSoup(html, "html.parser")
     results: list[Suggestion] = []
+    roles = ROLES if rules is None else tuple(rules)
+    hints = {**_HINTS, "product_name": ("product-name", "title", "h3"), "product_url": ("product", "catalogue", "h3"), "price": ("price", "cost"), "stock": ("stock", "availability"), "image_url": ("image", "photo", "thumbnail"), "book_rating": ("rating", "star"), "name": ("name", "title", "h1")}
     candidates: dict[str, Tag] = {}
     for tag in soup.find_all(True):
         if tag.name in {"script", "style", "meta", "link", "head"}:
@@ -144,6 +147,8 @@ def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestio
             continue
         selector = element_selector(tag)
         candidates.setdefault(selector, tag)
+        if tag.name == "a" and tag.parent and tag.parent.name:
+            candidates.setdefault(element_selector(tag.parent) + " > a", tag)
     for selector, tag in candidates.items():
         try:
             matches = soup.select(selector)
@@ -155,9 +160,12 @@ def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestio
             selector.lower(), str(tag.get("rel", "")).lower(), str(tag.get("aria-label", "")).lower(),
             str(tag.get("title", "")).lower(), str(tag.get("href", "")).lower(),
         ])
-        for role in ROLES:
-            hint_count = sum(h in haystack for h in _HINTS[role])
-            if role == "image_urls" and tag.name == "img":
+        for role in roles:
+            rule = (rules or {}).get(role, {})
+            attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+            value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
+            hint_count = sum(h in haystack for h in hints.get(role, tuple(x for x in role.lower().replace("-", "_").split("_") if len(x)>2)))
+            if role in {"image_urls", "image_url"} and tag.name == "img":
                 hint_count += 2
             if role == "next_page" and str(tag.get("rel", "")).lower().find("next") >= 0:
                 hint_count += 4
@@ -167,13 +175,13 @@ def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestio
                 hint_count = max(0, hint_count - 1)
             if hint_count <= 0:
                 continue
-            example = next((_extract_value(t, role, base_url) for t in matches if _extract_value(t, role, base_url)), "")
+            example = next((value for t in matches if (value := _extract_value(t, role, base_url, attribute, value_type))), "")
             if not example:
                 continue
             score = hint_count * 10 + (8 if len(matches) == 1 and role in {"actress_name", "next_page"} else 0)
-            results.append(Suggestion(role, selector, score, len(matches), example[:150]))
+            results.append(Suggestion(role, selector, score, len(matches), example[:150], attribute))
     best: list[Suggestion] = []
-    for role in ROLES:
+    for role in roles:
         items = sorted((s for s in results if s.role == role), key=lambda s: (-s.score, s.matches, s.selector))
         best.extend(items[:limit_per_role])
     return best

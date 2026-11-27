@@ -118,6 +118,32 @@ class CoreTests(unittest.TestCase):
         exec(generate_script(site), ns)
         self.assertEqual(ns["extract_records"](html, site.start_url, rules, site.record_container)[0], result["records"])
 
+    def test_configured_suggestions(self):
+        html = '<article><h3><a title="Full" href="/book">Short</a></h3><p class="price">£12</p></article><li class="next"><a href="/next">Next</a></li>'
+        rules = {"product_name": {"attribute": "title"}, "price": {"attribute": "text"}, "next_page": {"attribute": "href"}}
+        rows = suggest(html, "https://example.org", rules=rules)
+        self.assertTrue(any(s.role == "product_name" and s.example == "Full" for s in rows))
+        self.assertTrue(any(s.role == "price" for s in rows))
+        self.assertTrue(any(s.role == "next_page" for s in rows))
+        self.assertTrue(all(s.role in rules for s in rows))
+
+    def test_result_exports(self):
+        import csv
+        import json
+        from universal_scraper_builder.core.results import export_results
+        results = [{"url": "https://example.org", "data": {}, "errors": {},
+                    "records": [{"name": ["A"], "stock": ["In stock"]},
+                                {"name": ["=1+1"], "stock": ["In stock"]}]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            export_results(results, p / "out.json", "json")
+            self.assertEqual(json.loads((p / "out.json").read_text(encoding="utf-8")), results)
+            export_results(results, p / "out.csv", "csv")
+            with (p / "out.csv").open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[0], ["Page URL", "name", "stock"])
+            self.assertEqual(rows[2][1:], ["'=1+1", "In stock"])
+
     def test_url_validation(self):
         with self.assertRaises(ValueError):
             validate_url('file:///etc/passwd')

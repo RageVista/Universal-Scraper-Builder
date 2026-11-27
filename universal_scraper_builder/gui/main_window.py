@@ -3,18 +3,20 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread
+from PySide6.QtCore import Qt, QThread, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
     QLineEdit, QPushButton, QComboBox, QTabWidget, QTextEdit, QLabel,
     QSplitter, QTreeWidget, QTreeWidgetItem, QTableWidget, QTableWidgetItem,
-    QHeaderView, QSpinBox, QMessageBox, QFileDialog, QGroupBox, QInputDialog, QAbstractItemView,
+    QHeaderView, QSpinBox, QMessageBox, QFileDialog, QGroupBox, QInputDialog, QAbstractItemView, QApplication, QMenu,
 )
 from universal_scraper_builder.core.models import ROLES, SiteConfig
 from universal_scraper_builder.core.analyzer import suggest, extract, html_tree, page_result, suggest_containers
 from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.generator import export_script
 from universal_scraper_builder.core.storage import ConfigStore
+from universal_scraper_builder.core.results import flatten_results, display_value, export_results
 from .workers import Worker
 from .visual_inspector import VisualInspector
 
@@ -27,6 +29,7 @@ class MainWindow(QMainWindow):
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
+        self.last_results = []
         self.thread = None
         self.worker = None
         self._build()
@@ -160,8 +163,8 @@ class MainWindow(QMainWindow):
         actions.addWidget(self._button("Suggest Selectors", self.make_suggestions))
         actions.addWidget(self._button("Test on Loaded HTML", self.test_local))
         layout.addLayout(actions)
-        self.suggestion_table = QTableWidget(0, 5)
-        self.suggestion_table.setHorizontalHeaderLabels(["Role", "CSS selector", "Score", "Matches", "Example"])
+        self.suggestion_table = QTableWidget(0, 6)
+        self.suggestion_table.setHorizontalHeaderLabels(["Role", "CSS selector", "Score", "Matches", "Example", "Attribute"])
         self.suggestion_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
         self.suggestion_table.cellDoubleClicked.connect(self.use_suggestion)
         layout.addWidget(QLabel("Double-click a suggested row to populate its selector:"))
@@ -283,10 +286,17 @@ class MainWindow(QMainWindow):
         row.addWidget(self._button("Test Loaded Page", self.test_local))
         row.addWidget(self._button("Test Multi-page Live", self.preview_live))
         row.addStretch()
+        row.addWidget(self._button("Export CSV", lambda: self.save_results("csv")))
+        row.addWidget(self._button("Export JSON", lambda: self.save_results("json")))
+        row.addWidget(self._button("Fit Columns", self.fit_preview_columns))
         layout.addLayout(row)
         self.preview_views = QTabWidget()
         self.preview_table = QTableWidget()
         self.preview_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.preview_table.verticalHeader().hide()
+        self.preview_table.horizontalHeader().setSectionsMovable(True)
+        self.preview_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.preview_table.customContextMenuRequested.connect(self.preview_menu)
         self.preview_views.addTab(self.preview_table, "Table View")
         self.preview_text = QTextEdit()
         self.preview_text.setReadOnly(True)
@@ -432,17 +442,22 @@ class MainWindow(QMainWindow):
         if self.current_page is None:
             self.log("Analyse a URL first")
             return
-        rows = suggest(self.current_page.html, self.current_page.url)
+        try:
+            rules = self.collect_rules()
+        except ValueError as exc:
+            self.log(str(exc))
+            return
+        rows = suggest(self.current_page.html, self.current_page.url, rules=rules)
         self.suggestion_table.setRowCount(len(rows))
         for i, s in enumerate(rows):
-            for j, value in enumerate((s.role, s.selector, str(s.score), str(s.matches), s.example)):
+            for j, value in enumerate((s.role, s.selector, str(s.score), str(s.matches), s.example, s.attribute)):
                 self.suggestion_table.setItem(i, j, QTableWidgetItem(value))
         self.log(f"Generated {len(rows)} suggestions; double-click to apply")
 
     def use_suggestion(self, row, _column):
         role = self.suggestion_table.item(row, 0).text()
         selector = self.suggestion_table.item(row, 1).text()
-        self.assign_visual_selector(role, selector, "auto")
+        self.assign_visual_selector(role, selector, self.suggestion_table.item(row, 5).text())
 
     def test_local(self):
         if self.current_page is None:
@@ -456,12 +471,8 @@ class MainWindow(QMainWindow):
 
     def show_preview(self, results):
         self.preview_text.setPlainText(json.dumps(results, indent=2, ensure_ascii=False))
-        grouped = any("records" in page for page in results)
-        rows = [(page["url"], record) for page in results for record in page.get("records", [])]
-        if not grouped:
-            rows = [(page["url"], {"field": key, "value": value})
-                    for page in results for key, values in page["data"].items() for value in values]
-        fields = list(dict.fromkeys(key for _, record in rows for key in record))
+        self.last_results = results
+        grouped, fields, rows = flatten_results(results)
         self.preview_table.clear()
         self.preview_table.setColumnCount(len(fields) + 2)
         self.preview_table.setHorizontalHeaderLabels(["#", "Page URL"] + fields)
@@ -471,7 +482,10 @@ class MainWindow(QMainWindow):
                 " | ".join(record.get(key, [])) if isinstance(record.get(key, []), list)
                 else str(record.get(key, "")) for key in fields]
             for j, value in enumerate(values):
-                self.preview_table.setItem(i, j, QTableWidgetItem(value))
+                item = QTableWidgetItem(value)
+                item.setToolTip(value)
+                self.preview_table.setItem(i, j, item)
+        self.fit_preview_columns()
         lines = [f"Pages: {len(results)}", f"Records: {len(rows)}" if grouped else f"Independent values: {len(rows)}",
                  f"Errors: {sum(len(page['errors']) for page in results)}"]
         if grouped:
@@ -481,6 +495,42 @@ class MainWindow(QMainWindow):
         self.preview_summary.setPlainText("\n".join(lines))
         self.tabs.setCurrentIndex(2)
         self.log(f"Preview: {len(results)} page(s)")
+
+    def fit_preview_columns(self):
+        header = self.preview_table.horizontalHeader()
+        header.setResizeContentsPrecision(100)
+        self.preview_table.resizeColumnsToContents()
+        for column in range(self.preview_table.columnCount()):
+            self.preview_table.setColumnWidth(column, min(420, max(45, self.preview_table.columnWidth(column))))
+
+    def preview_menu(self, pos):
+        item = self.preview_table.itemAt(pos)
+        if item is None:
+            return
+        value = item.text()
+        menu = QMenu(self)
+        copy = menu.addAction("Copy value")
+        urls = [v for v in value.split(" | ") if QUrl(v).scheme() in ("http", "https") and QUrl(v).host()]
+        actions = {menu.addAction("Open URL" if len(urls) == 1 else "Open URL " + str(i+1)): url
+                   for i, url in enumerate(urls[:20])}
+        chosen = menu.exec(self.preview_table.viewport().mapToGlobal(pos))
+        if chosen == copy:
+            QApplication.clipboard().setText(value)
+        elif chosen in actions:
+            QDesktopServices.openUrl(QUrl(actions[chosen]))
+
+    def save_results(self, kind):
+        if not self.last_results:
+            self.log("Run an extraction preview first")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export results", "results." + kind,
+                                             kind.upper() + " (*." + kind + ")")
+        if path:
+            try:
+                export_results(self.last_results, path, kind)
+                self.log("Exported results: " + path)
+            except Exception as exc:
+                self.error(str(exc))
 
     def error(self, msg):
         self.log("ERROR: " + msg)
