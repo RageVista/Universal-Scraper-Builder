@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
 from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow, url_fields
 from universal_scraper_builder.core.models import SiteConfig, resolve_preset
 from universal_scraper_builder.core.fetch import validate_url
+from universal_scraper_builder.core.workflow_export import generate_workflow_script, export_workflow
 
 class WorkflowWorker(QObject):
     progress = Signal(str)
@@ -101,6 +102,10 @@ class WorkflowBuilder(QWidget):
         export.clicked.connect(self.export_report)
         for button in (self.run_button, self.stop_button, export):
             controls.addWidget(button)
+        code = QPushButton("Python Code Preview / Export")
+        code.clicked.connect(self.preview_code)
+        controls.addWidget(code)
+        self.edit_buttons.append(code)
         layout.addLayout(controls)
         self.progress_label = QLabel("No workflow running")
         layout.addWidget(self.progress_label)
@@ -497,3 +502,41 @@ class WorkflowBuilder(QWidget):
                 self.activity.appendPlainText("Exported " + path)
             except OSError as exc:
                 self.status.setText(str(exc))
+
+    def preview_code(self):
+        if self.editing_id or self.thread is not None:
+            return
+        try:
+            script = generate_workflow_script(self.stages)
+        except Exception as exc:
+            QMessageBox.warning(self, "Workflow export", str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Workflow Python Code Preview")
+        dialog.resize(1050, 750)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Standalone Python preview. Modular ZIP uses the same runtime with separate configuration."))
+        editor = QPlainTextEdit()
+        editor.setReadOnly(True)
+        editor.setPlainText(script)
+        layout.addWidget(editor, 1)
+        bar = QHBoxLayout()
+        def save(modular):
+            suffix = "zip" if modular else "py"
+            path, _ = QFileDialog.getSaveFileName(dialog, "Export workflow", "workflow_scraper." + suffix,
+                                                 ("ZIP archive (*.zip)" if modular else "Python (*.py)"))
+            if path:
+                try:
+                    export_workflow(self.stages, path, modular)
+                    self.status.setText("Exported workflow: " + path)
+                    QMessageBox.information(dialog, "Workflow export", "Saved " + path)
+                except Exception as exc:
+                    QMessageBox.warning(dialog, "Workflow export", str(exc))
+        for label, action in [("Export Standalone .py", lambda: save(False)),
+                              ("Export Modular .zip", lambda: save(True)),
+                              ("Close", dialog.accept)]:
+            button = QPushButton(label)
+            button.clicked.connect(action)
+            bar.addWidget(button)
+        layout.addLayout(bar)
+        dialog.exec()
