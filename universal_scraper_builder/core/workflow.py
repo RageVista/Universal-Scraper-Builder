@@ -2,6 +2,10 @@
 from dataclasses import dataclass, field
 from copy import deepcopy
 from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from threading import Lock
+from time import monotonic
+import math
 from .models import SiteConfig
 
 @dataclass
@@ -13,6 +17,8 @@ class Stage:
     source_field: str = ""
     enabled: bool = True
     max_inputs: int = 5
+    workers: int = 5
+    request_delay: float = 0.5
 
 def snapshot(config, name):
     return Stage(name=name, config=deepcopy(config))
@@ -56,13 +62,17 @@ def validate_stages(stages):
             errors.append(f"{label}: link this stage to an earlier stage.")
         if not 1 <= stage.max_inputs <= 1000:
             errors.append(f"{label}: input limit must be 1–1000.")
+        if not isinstance(stage.workers, int) or not 1 <= stage.workers <= 10:
+            errors.append(f"{label}: workers must be 1–10.")
+        if not math.isfinite(stage.request_delay) or not 0 <= stage.request_delay <= 60:
+            errors.append(f"{label}: request delay must be 0–60 seconds.")
         earlier[stage.id] = stage
     if not any(s.enabled for s in stages):
         errors.append("Enable at least one stage.")
     return errors
 
-def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
-    """Sequential bounded execution. Keep source record identity on every job."""
+def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, monitor=lambda event: None):
+    """Bounded parallel inputs; sequential pagination and deterministic record order."""
     from .fetch import fetch, validate_url
     from .analyzer import page_result
     fetcher = fetcher or fetch
@@ -97,28 +107,41 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
         if stage.source_stage and not jobs:
             entry["errors"].append({"url": "", "field": stage.source_field, "message": "No valid input URLs from source stage"})
         progress(f"{stage.name}: {len(jobs)} input URL(s)")
-        for index, (start, parent_id) in enumerate(jobs):
-            if cancel.is_set():
-                break
+        slots = min(stage.workers, len(jobs))
+        monitor({"kind":"stage", "name":stage.name, "total":len(jobs), "workers":slots})
+        gate = Lock()
+        next_request = 0.0
+
+        def throttle():
+            nonlocal next_request
+            with gate:
+                now = monotonic()
+                scheduled = max(now, next_request)
+                next_request = scheduled + stage.request_delay
+            return not cancel.wait(max(0.0, scheduled - monotonic()))
+
+        def process(index, job, slot):
+            start, parent_id = job
             url, seen = start, set()
+            pages, records, errors = [], [], []
             for page_index in range(stage.config.max_pages):
-                if cancel.is_set() or url in seen:
+                if cancel.is_set() or url in seen or not throttle():
                     break
                 seen.add(url)
+                monitor({"kind":"worker", "slot":slot, "status":"Fetching", "url":url,
+                         "input":index+1, "page":page_index+1})
                 progress(f"{stage.name}: input {index+1}/{len(jobs)}, page {page_index+1}: {url}")
                 try:
                     page = fetcher(url, stage.config.fetch_mode, cancel=cancel)
                     if cancel.is_set():
                         break
                     result = page_result(page.html, page.url, stage.config.selectors, stage.config.record_container)
-                    entry["pages"].append({"url": page.url, "parent_id": parent_id, "errors": result["errors"]})
+                    pages.append({"url":page.url,"parent_id":parent_id,"errors":result["errors"]})
                     for key, message in result["errors"].items():
-                        entry["errors"].append({"url": page.url, "field": key, "message": message})
+                        errors.append({"url":page.url,"field":key,"message":message})
                         progress(f"{stage.name}: {key}: {message} ({page.url})")
-                    records = result.get("records", [{k:v for k,v in result["data"].items() if k != "next_page"}])
-                    for data in records:
-                        out.append({"id": f"{stage.id}:{len(out)+1}", "parent_id": parent_id,
-                                    "url": page.url, "data": data})
+                    for data in result.get("records", [{k:v for k,v in result["data"].items() if k != "next_page"}]):
+                        records.append({"parent_id":parent_id,"url":page.url,"data":data})
                     following = result["data"].get("next_page", [])
                     if not following:
                         break
@@ -127,11 +150,45 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
                     cancel.set()
                     break
                 except Exception as exc:
-                    entry["errors"].append({"url": url, "message": str(exc)})
+                    errors.append({"url":url,"message":str(exc)})
                     progress(f"{stage.name}: {type(exc).__name__}: {exc}")
                     break
-            if not cancel.is_set():
-                entry["processed"] += 1
+            return pages, records, errors, not cancel.is_set()
+
+        completed = {}
+        if slots:
+            with ThreadPoolExecutor(max_workers=slots, thread_name_prefix="scrape") as pool:
+                pending = {}
+                next_index = 0
+
+                def submit(slot):
+                    nonlocal next_index
+                    if next_index >= len(jobs) or cancel.is_set():
+                        return
+                    index = next_index
+                    next_index += 1
+                    pending[pool.submit(process, index, jobs[index], slot)] = (index, slot)
+
+                for slot in range(slots):
+                    submit(slot)
+                while pending:
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        index, slot = pending.pop(future)
+                        pages, records, errors, finished = future.result()
+                        completed[index] = (pages, records, errors)
+                        if finished:
+                            entry["processed"] += 1
+                        monitor({"kind":"worker","slot":slot,"status":"Stopped" if cancel.is_set() else ("Error" if errors else "Idle"),"url":jobs[index][0],"input":index+1})
+                        monitor({"kind":"progress","done":entry["processed"],"total":len(jobs)})
+                        submit(slot)
+        for index in sorted(completed):
+            pages, records, errors = completed[index]
+            entry["pages"].extend(pages)
+            entry["errors"].extend(errors)
+            for record in records:
+                record["id"] = f"{stage.id}:{len(out)+1}"
+                out.append(record)
         progress(f"{stage.name}: {len(out)} records, {len(entry['errors'])} errors")
     if cancel.is_set():
         report["status"] = "stopped"

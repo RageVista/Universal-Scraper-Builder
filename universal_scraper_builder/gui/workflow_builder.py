@@ -1,18 +1,20 @@
 """Workflow configuration UI. Execution is deliberately deferred to the next increment."""
 from copy import deepcopy
-from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot
+from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot, QTimer
+from time import monotonic
 from threading import Event
 import json
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QDialog,
     QFormLayout, QLineEdit, QComboBox, QSpinBox, QCheckBox, QDialogButtonBox,
-    QMessageBox, QPlainTextEdit, QFileDialog)
+    QMessageBox, QPlainTextEdit, QFileDialog, QProgressBar, QDoubleSpinBox)
 from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow, url_fields
 from universal_scraper_builder.core.models import SiteConfig, resolve_preset
 from universal_scraper_builder.core.fetch import validate_url
 
 class WorkflowWorker(QObject):
     progress = Signal(str)
+    monitor = Signal(object)
     result = Signal(object)
     failed = Signal(str)
     finished = Signal()
@@ -25,7 +27,7 @@ class WorkflowWorker(QObject):
     @Slot()
     def run(self):
         try:
-            self.result.emit(run_workflow(self.stages, self.cancel, self.progress.emit))
+            self.result.emit(run_workflow(self.stages, self.cancel, self.progress.emit, monitor=self.monitor.emit))
         except Exception as exc:
             self.failed.emit(str(exc))
         finally:
@@ -71,8 +73,8 @@ class WorkflowBuilder(QWidget):
                 self.update_button = button
                 button.setEnabled(False)
         layout.addLayout(bar)
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(["Stage", "Name", "URL source", "Method", "Pages", "Fields", "Enabled"])
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels(["Stage", "Name", "URL source", "Method", "Pages", "Fields", "Workers", "Enabled"])
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -100,6 +102,25 @@ class WorkflowBuilder(QWidget):
         for button in (self.run_button, self.stop_button, export):
             controls.addWidget(button)
         layout.addLayout(controls)
+        self.progress_label = QLabel("No workflow running")
+        layout.addWidget(self.progress_label)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 1)
+        self.progress_bar.setValue(0)
+        layout.addWidget(self.progress_bar)
+        self.worker_table = QTableWidget(0, 4)
+        self.worker_table.setHorizontalHeaderLabels(["Worker", "Status", "Input", "URL"])
+        self.worker_table.verticalHeader().hide()
+        self.worker_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.worker_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.worker_table.setMaximumHeight(190)
+        layout.addWidget(self.worker_table)
+        self.elapsed = QLabel("Elapsed: 0.0 s")
+        layout.addWidget(self.elapsed)
+        self.timer = QTimer(self)
+        self.timer.setInterval(200)
+        self.timer.timeout.connect(self.update_elapsed)
+        self.started_at = None
         self.activity = QPlainTextEdit()
         self.activity.setReadOnly(True)
         self.activity.setMaximumBlockCount(2000)
@@ -138,6 +159,8 @@ class WorkflowBuilder(QWidget):
         copy.source_stage = s.source_stage
         copy.source_field = s.source_field
         copy.max_inputs = s.max_inputs
+        copy.workers = s.workers
+        copy.request_delay = s.request_delay
         copy.enabled = s.enabled
         self.stages.insert(self.stages.index(s)+1, copy)
         self.refresh(copy.id)
@@ -154,7 +177,7 @@ class WorkflowBuilder(QWidget):
             source = (names.get(s.source_stage, "Missing stage") + " → " + s.source_field
                       if s.source_stage else s.config.start_url)
             for j, value in enumerate([i+1, s.name, source, s.config.fetch_mode, s.config.max_pages,
-                                        len(s.config.selectors), "Yes" if s.enabled else "No"]):
+                                        len(s.config.selectors), s.workers, "Yes" if s.enabled else "No"]):
                 self.table.setItem(i, j, QTableWidgetItem(str(value)))
             if s.id == selected:
                 self.table.selectRow(i)
@@ -164,7 +187,7 @@ class WorkflowBuilder(QWidget):
         import json
         s = self.selected()
         self.info.setPlainText(json.dumps({"sample_url": s.config.start_url, "record_container": s.config.record_container,
-            "max_inputs": s.max_inputs, "rules": s.config.selectors}, indent=2, ensure_ascii=False) if s else "")
+            "max_inputs": s.max_inputs, "workers": s.workers, "request_delay": s.request_delay, "rules": s.config.selectors}, indent=2, ensure_ascii=False) if s else "")
 
     def add_current(self):
         try:
@@ -217,11 +240,19 @@ class WorkflowBuilder(QWidget):
         inputs = QSpinBox()
         inputs.setRange(1, 1000)
         inputs.setValue(s.max_inputs)
+        workers = QSpinBox()
+        workers.setRange(1, 10)
+        workers.setValue(s.workers)
+        delay = QDoubleSpinBox()
+        delay.setRange(0, 60)
+        delay.setSingleStep(0.25)
+        delay.setSuffix(" s")
+        delay.setValue(s.request_delay)
         enabled = QCheckBox()
         enabled.setChecked(s.enabled)
         for label, widget in [("Name", name), ("Sample / starting URL", url), ("URL source", source),
                               ("Source field", field), ("Fetch method", method), ("Pages per input", pages),
-                              ("Max input URLs", inputs), ("Enabled", enabled)]:
+                              ("Max input URLs", inputs), ("Parallel workers", workers), ("Request start delay", delay), ("Enabled", enabled)]:
             form.addRow(label, widget)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept)
@@ -244,6 +275,8 @@ class WorkflowBuilder(QWidget):
         s.source_field = field.currentText() if s.source_stage else ""
         s.enabled = enabled.isChecked()
         s.max_inputs = inputs.value()
+        s.workers = workers.value()
+        s.request_delay = delay.value()
         self.refresh(s.id)
 
     def edit_rules(self):
@@ -384,6 +417,7 @@ class WorkflowBuilder(QWidget):
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.activity.appendPlainText)
+        self.worker.monitor.connect(self.monitor_event)
         self.worker.result.connect(self.show_report)
         self.worker.failed.connect(self.status.setText)
         self.worker.finished.connect(self.thread.quit)
@@ -394,13 +428,44 @@ class WorkflowBuilder(QWidget):
         self.stop_button.setEnabled(True)
         self.main.start_btn.setEnabled(False)
         self.status.setText("Running workflow...")
+        self.worker_table.setRowCount(0)
+        self.progress_bar.setRange(0, 1)
+        self.progress_bar.setValue(0)
+        self.started_at = monotonic()
+        self.timer.start()
         self.thread.start()
 
     def stop(self):
         if self.worker and self.thread and self.thread.isRunning():
             self.worker.cancel.set()
             self.stop_button.setEnabled(False)
-            self.status.setText("Stopping after current request...")
+            self.status.setText("Stopping after active requests...")
+
+    def update_elapsed(self):
+        if self.started_at is not None:
+            self.elapsed.setText(f"Elapsed: {monotonic()-self.started_at:.1f} s")
+
+    @Slot(object)
+    def monitor_event(self, event):
+        kind = event["kind"]
+        if kind == "stage":
+            self.progress_label.setText(event["name"] + f": 0 / {event['total']} inputs")
+            self.progress_bar.setRange(0, max(1,event["total"]))
+            self.progress_bar.setValue(0)
+            self.worker_table.setRowCount(event["workers"])
+            for i in range(event["workers"]):
+                for j, value in enumerate([i+1, "Idle", "", ""]):
+                    self.worker_table.setItem(i,j,QTableWidgetItem(str(value)))
+        elif kind == "worker":
+            row = event["slot"]
+            if row < self.worker_table.rowCount():
+                for j, value in enumerate([row+1, event["status"], event.get("input",""), event.get("url","")]):
+                    item = QTableWidgetItem(str(value))
+                    item.setToolTip(str(value))
+                    self.worker_table.setItem(row,j,item)
+        elif kind == "progress":
+            self.progress_bar.setValue(event["done"])
+            self.progress_label.setText(self.progress_label.text().split(": ",1)[0] + f": {event['done']} / {event['total']} inputs")
 
     @Slot(object)
     def show_report(self, report):
@@ -412,6 +477,8 @@ class WorkflowBuilder(QWidget):
 
     @Slot()
     def finish_run(self):
+        self.timer.stop()
+        self.update_elapsed()
         self.worker = None
         self.thread = None
         self.sync_controls()
