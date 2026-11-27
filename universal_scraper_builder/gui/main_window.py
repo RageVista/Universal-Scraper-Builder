@@ -87,8 +87,9 @@ class MainWindow(QMainWindow):
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
-    def assign_visual_selector(self, role, selector):
+    def assign_visual_selector(self, role, selector, attribute):
         self.selectors[role].setText(selector)
+        self.attributes[role].setCurrentText(attribute)
         self.log(f"Visual selector assigned: {role}: {selector}")
 
     def _build_inspector(self):
@@ -119,11 +120,19 @@ class MainWindow(QMainWindow):
         group = QGroupBox("Selectors (editable; CSS syntax)")
         form = QFormLayout(group)
         self.selectors = {}
+        self.attributes = {}
         for role in ROLES:
             entry = QLineEdit()
             entry.setPlaceholderText(f"e.g. {('h1' if role == 'actress_name' else 'a.' + role.replace('_urls',''))}")
             self.selectors[role] = entry
-            form.addRow(role.replace("_", " ").title(), entry)
+            attribute = QComboBox()
+            attribute.setEditable(True)
+            attribute.addItems(["auto", "text", "title", "href", "src", "data-src", "data-full", "alt"])
+            self.attributes[role] = attribute
+            row = QHBoxLayout()
+            row.addWidget(entry, 1)
+            row.addWidget(attribute)
+            form.addRow(role.replace("_", " ").title(), row)
         layout.addWidget(group)
         actions = QHBoxLayout()
         actions.addWidget(self._button("Suggest Selectors", self.make_suggestions))
@@ -167,7 +176,7 @@ class MainWindow(QMainWindow):
     def current_config(self):
         return SiteConfig(name=self.site_name.text().strip(), start_url=validate_url(self.url.text()),
                           fetch_mode=self.mode.currentText(), max_pages=self.pages.value(),
-                          selectors={k: edit.text().strip() for k, edit in self.selectors.items() if edit.text().strip()})
+                          selectors={k: {"selector": edit.text().strip(), "attribute": self.attributes[k].currentText().strip() or "auto"} for k, edit in self.selectors.items() if edit.text().strip()})
 
     def refresh_sites(self):
         self.site_list.clear()
@@ -184,7 +193,9 @@ class MainWindow(QMainWindow):
         self.mode.setCurrentText(config.fetch_mode)
         self.pages.setValue(config.max_pages)
         for role, field in self.selectors.items():
-            field.setText(config.selectors.get(role, ""))
+            rule = config.selectors.get(role, "")
+            field.setText(rule.get("selector", "") if isinstance(rule, dict) else rule)
+            self.attributes[role].setCurrentText(rule.get("attribute", "auto") if isinstance(rule, dict) else "auto")
         self.log(f"Loaded {config.name}")
 
     def save_site(self):
@@ -293,6 +304,7 @@ class MainWindow(QMainWindow):
         role = self.suggestion_table.item(row, 0).text()
         selector = self.suggestion_table.item(row, 1).text()
         self.selectors[role].setText(selector)
+        self.attributes[role].setCurrentText("auto")
         self.log(f"Selected {role}: {selector}")
 
     def test_local(self):
