@@ -19,6 +19,7 @@ class Stage:
     max_inputs: int = 5
     workers: int = 5
     request_delay: float = 0.5
+    navigation: dict = field(default_factory=dict)
 
 def snapshot(config, name):
     return Stage(name=name, config=deepcopy(config))
@@ -37,6 +38,7 @@ def url_fields(selectors):
     return result
 
 def validate_stages(stages):
+    from .workflow_navigation import validate_navigation
     errors = []
     earlier = {}
     if not stages:
@@ -66,19 +68,28 @@ def validate_stages(stages):
             errors.append(f"{label}: workers must be 1–10.")
         if not math.isfinite(stage.request_delay) or not 0 <= stage.request_delay <= 60:
             errors.append(f"{label}: request delay must be 0–60 seconds.")
+        try:
+            if stage.enabled:
+                validate_navigation(stage)
+        except (ValueError, TypeError, AttributeError) as exc:
+            errors.append(f"{label}: {exc}")
         earlier[stage.id] = stage
     if not any(s.enabled for s in stages):
         errors.append("Enable at least one stage.")
     return errors
 
-def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, monitor=lambda event: None):
+def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, monitor=lambda event: None, resume=None, waiting=lambda b: None):
     """Bounded parallel inputs; sequential pagination and deterministic record order."""
     from .fetch import fetch, validate_url
     from .analyzer import page_result
+    from .workflow_navigation import stage_browser_pages
+    import json
     fetcher = fetcher or fetch
     errors = validate_stages(stages)
     if errors:
         raise ValueError("; ".join(errors))
+    if any(s.enabled and s.navigation.get('manual') for s in stages) and resume is None:
+        raise ValueError('Manual authentication requires a Resume control')
     outputs = {}
     report = {"status": "completed", "stages": []}
     for stage in stages:
@@ -107,7 +118,11 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, mo
         if stage.source_stage and not jobs:
             entry["errors"].append({"url": "", "field": stage.source_field, "message": "No valid input URLs from source stage"})
         progress(f"{stage.name}: {len(jobs)} input URL(s)")
+        nav_mode = stage.navigation.get('mode','url')
+        browser = nav_mode not in ('url','single') or (nav_mode == 'single' and stage.config.fetch_mode == 'selenium')
         slots = min(stage.workers, len(jobs))
+        if stage.navigation.get('persistent') or stage.navigation.get('manual'):
+            slots = min(slots, 1)
         monitor({"kind":"stage", "name":stage.name, "total":len(jobs), "workers":slots})
         gate = Lock()
         next_request = 0.0
@@ -124,7 +139,36 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, mo
             start, parent_id = job
             url, seen = start, set()
             pages, records, errors = [], [], []
-            for page_index in range(stage.config.max_pages):
+            if browser:
+                if not throttle():
+                    return pages, records, errors, False
+                monitor({'kind':'worker','slot':slot,'status':'Navigating','url':start,'input':index+1,'page':1})
+                captured = set()
+                try:
+                    from contextlib import closing
+                    with closing(stage_browser_pages(stage,start,cancel,lambda msg: progress(f'{stage.name}: {msg}'),resume,waiting)) as stream:
+                        for page in stream:
+                            if cancel.is_set():
+                                break
+                            result = page_result(page.html,page.url,stage.config.selectors,stage.config.record_container)
+                            pages.append({'url':page.url,'parent_id':parent_id,'errors':result['errors']})
+                            for key,message in result['errors'].items():
+                                errors.append({'url':page.url,'field':key,'message':message})
+                            for data in result.get('records',[{k:v for k,v in result['data'].items() if k != 'next_page'}]):
+                                key = (page.url,json.dumps(data,sort_keys=True,ensure_ascii=False))
+                                if nav_mode == 'actions' and key in captured:
+                                    continue
+                                captured.add(key)
+                                records.append({'parent_id':parent_id,'url':page.url,'data':data})
+                            if not throttle():
+                                break
+                except InterruptedError:
+                    cancel.set()
+                except Exception as exc:
+                    errors.append({'url':start,'message':str(exc)})
+                    progress(f'{stage.name}: {type(exc).__name__}: {exc}')
+                return pages, records, errors, not cancel.is_set()
+            for page_index in range(1 if nav_mode == 'single' else stage.config.max_pages):
                 if cancel.is_set() or url in seen or not throttle():
                     break
                 seen.add(url)

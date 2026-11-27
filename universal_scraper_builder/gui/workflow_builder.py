@@ -13,22 +13,26 @@ from universal_scraper_builder.core.models import SiteConfig, resolve_preset
 from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.workflow_export import generate_workflow_script, export_workflow
 
+from .stage_navigation_dialog import StageNavigationDialog
+
 class WorkflowWorker(QObject):
     progress = Signal(str)
     monitor = Signal(object)
     result = Signal(object)
     failed = Signal(str)
     finished = Signal()
+    waiting = Signal(bool)
 
     def __init__(self, stages):
         super().__init__()
         self.stages = deepcopy(stages)
         self.cancel = Event()
+        self.resume = Event()
 
     @Slot()
     def run(self):
         try:
-            self.result.emit(run_workflow(self.stages, self.cancel, self.progress.emit, monitor=self.monitor.emit))
+            self.result.emit(run_workflow(self.stages, self.cancel, self.progress.emit, monitor=self.monitor.emit, resume=self.resume, waiting=self.waiting.emit))
         except Exception as exc:
             self.failed.emit(str(exc))
         finally:
@@ -61,7 +65,7 @@ class WorkflowBuilder(QWidget):
         layout.addLayout(saved)
         self.refresh_saved()
         bar = QHBoxLayout()
-        for name, action in [("Add Current as Stage", self.add_current), ("Add Blank Stage", self.add_blank), ("Duplicate Stage", self.duplicate), ("Configure Stage", self.configure),
+        for name, action in [("Add Current as Stage", self.add_current), ("Add Blank Stage", self.add_blank), ("Duplicate Stage", self.duplicate), ("Configure Stage", self.configure), ("Navigation", self.configure_navigation),
                              ("Edit Rules in Builder", self.edit_rules), ("Update Stage Rules", self.update_rules),
                              ("Remove", self.remove), ("Move Up", lambda: self.move(-1)),
                              ("Move Down", lambda: self.move(1))]:
@@ -100,7 +104,10 @@ class WorkflowBuilder(QWidget):
         self.stop_button.clicked.connect(self.stop)
         export = QPushButton("Export Workflow Results JSON")
         export.clicked.connect(self.export_report)
-        for button in (self.run_button, self.stop_button, export):
+        self.resume_button = QPushButton('Resume sign-in')
+        self.resume_button.setEnabled(False)
+        self.resume_button.clicked.connect(self.resume_session)
+        for button in (self.run_button, self.stop_button, self.resume_button, export):
             controls.addWidget(button)
         code = QPushButton("Python Code Preview / Export")
         code.clicked.connect(self.preview_code)
@@ -167,6 +174,7 @@ class WorkflowBuilder(QWidget):
         copy.workers = s.workers
         copy.request_delay = s.request_delay
         copy.enabled = s.enabled
+        copy.navigation = deepcopy(s.navigation)
         self.stages.insert(self.stages.index(s)+1, copy)
         self.refresh(copy.id)
         self.status.setText("Stage duplicated. Configure its source and rules before running.")
@@ -181,7 +189,7 @@ class WorkflowBuilder(QWidget):
         for i, s in enumerate(self.stages):
             source = (names.get(s.source_stage, "Missing stage") + " → " + s.source_field
                       if s.source_stage else s.config.start_url)
-            for j, value in enumerate([i+1, s.name, source, s.config.fetch_mode, s.config.max_pages,
+            for j, value in enumerate([i+1, s.name, source, s.config.fetch_mode + ("/" + s.navigation.get("mode","url") if s.navigation.get("mode","url") != "url" else ""), s.config.max_pages,
                                         len(s.config.selectors), s.workers, "Yes" if s.enabled else "No"]):
                 self.table.setItem(i, j, QTableWidgetItem(str(value)))
             if s.id == selected:
@@ -192,7 +200,7 @@ class WorkflowBuilder(QWidget):
         import json
         s = self.selected()
         self.info.setPlainText(json.dumps({"sample_url": s.config.start_url, "record_container": s.config.record_container,
-            "max_inputs": s.max_inputs, "workers": s.workers, "request_delay": s.request_delay, "rules": s.config.selectors}, indent=2, ensure_ascii=False) if s else "")
+            "max_inputs": s.max_inputs, "workers": s.workers, "request_delay": s.request_delay, "navigation":s.navigation, "rules": s.config.selectors}, indent=2, ensure_ascii=False) if s else "")
 
     def add_current(self):
         try:
@@ -205,6 +213,20 @@ class WorkflowBuilder(QWidget):
             self.configure()
         except Exception as exc:
             QMessageBox.warning(self, "Workflow", str(exc))
+
+    def configure_navigation(self):
+        s = self.selected()
+        if s is None:
+            return
+        dialog = StageNavigationDialog(s,self.main,self)
+        if dialog.exec() == QDialog.Accepted:
+            s.navigation,s.config.fetch_mode = dialog.result_config
+            self.refresh(s.id)
+
+    def resume_session(self):
+        if self.worker is not None:
+            self.resume_button.setEnabled(False)
+            self.worker.resume.set()
 
     def configure(self):
         s = self.selected()
@@ -405,7 +427,7 @@ class WorkflowBuilder(QWidget):
             QMessageBox.warning(self, "Workflow", str(exc))
 
     def run(self):
-        if self.thread is not None or self.main.thread is not None:
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None:
             return
         if self.editing_id:
             self.status.setText("Update Stage Rules before running.")
@@ -434,6 +456,7 @@ class WorkflowBuilder(QWidget):
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.activity.appendPlainText)
         self.worker.monitor.connect(self.monitor_event)
+        self.worker.waiting.connect(self.resume_button.setEnabled)
         self.worker.result.connect(self.show_report)
         self.worker.failed.connect(self.status.setText)
         self.worker.finished.connect(self.thread.quit)
@@ -499,6 +522,7 @@ class WorkflowBuilder(QWidget):
         self.thread = None
         self.sync_controls()
         self.stop_button.setEnabled(False)
+        self.resume_button.setEnabled(False)
         self.main.start_btn.setEnabled(True)
 
     def export_report(self):
