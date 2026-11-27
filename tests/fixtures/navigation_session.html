@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Local session test</title></head><body><h1>Local session test</h1><p>This is a simulated sign-in. No credentials are required.</p><button id="login">Simulate sign-in</button><button id="logout">Sign out</button><div id="status"></div><script>
+function render(){const logged=document.cookie.split(';').some(x=>x.trim()==='demo_session=active');document.getElementById('status').textContent='';const p=document.createElement('p');p.id=logged?'authenticated':'signed-out';p.textContent=logged?'Signed in — test session active':'Signed out';document.getElementById('status').appendChild(p);}
+document.getElementById('login').onclick=()=>{document.cookie='demo_session=active; Max-Age=86400; Path=/; SameSite=Lax';render();};
+document.getElementById('logout').onclick=()=>{document.cookie='demo_session=; Max-Age=0; Path=/; SameSite=Lax';render();};render();
+</script></body></html>
