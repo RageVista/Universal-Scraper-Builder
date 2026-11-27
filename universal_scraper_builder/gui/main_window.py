@@ -514,6 +514,17 @@ class MainWindow(QMainWindow):
     def preview_live(self):
         self._start("preview")
 
+    def approve_preview_python(self, selectors):
+        from universal_scraper_builder.core.transformations import custom_sources, approve_custom_code
+        codes = custom_sources(selectors)
+        if not codes:
+            return True
+        if QMessageBox.warning(self, "Authorise custom Python", "Run only trusted code. It has your account permissions.\n\n" + "\n\n".join(codes), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return False
+        for code in codes:
+            approve_custom_code(code)
+        return True
+
     def _start(self, task):
         if self.workflow_builder.thread is not None:
             self.log("A workflow is running")
@@ -523,6 +534,8 @@ class MainWindow(QMainWindow):
             return
         try:
             config = self.current_config()
+            if not self.approve_preview_python(config.selectors):
+                return
         except Exception as exc:
             self.error(str(exc))
             return
@@ -605,7 +618,25 @@ class MainWindow(QMainWindow):
             return
         try:
             config = self.current_config()
-            self.show_preview([page_result(self.current_page.html, self.current_page.url, config.selectors, config.record_container)])
+            if self.thread is not None or self.workflow_builder.thread is not None:
+                self.log("A task is already running")
+                return
+            if not self.approve_preview_python(config.selectors):
+                return
+            self.worker = Worker("local", config.start_url, config.fetch_mode, config.selectors, config.max_pages, config.record_container)
+            self.worker.loaded_page = self.current_page
+            self.thread = QThread(self)
+            self.worker.moveToThread(self.thread)
+            self.thread.started.connect(self.worker.run)
+            self.worker.preview_ready.connect(self.show_preview)
+            self.worker.failed.connect(self.error)
+            self.worker.finished.connect(self.thread.quit)
+            self.worker.finished.connect(self.worker.deleteLater)
+            self.thread.finished.connect(self._finished)
+            self.thread.finished.connect(self.thread.deleteLater)
+            self.start_btn.setEnabled(False)
+            self.stop_btn.setEnabled(True)
+            self.thread.start()
         except Exception as exc:
             self.error(str(exc))
 
@@ -613,6 +644,15 @@ class MainWindow(QMainWindow):
         self.preview_text.setPlainText(json.dumps(results, indent=2, ensure_ascii=False))
         self.last_results = results
         grouped, fields, rows = flatten_results(results)
+        if not grouped:
+            fields = ["field", "value", "status"]
+            rows = []
+            for page in results:
+                for key, values in page["data"].items():
+                    error = page["errors"].get(key, "")
+                    warning = page.get("diagnostics", {}).get(key, {}).get("warning", "")
+                    status = error or warning or ("OK" if values else "Empty / no accepted value")
+                    rows.append((page["url"], {"field":key, "value":values, "status":status}))
         self.preview_table.clear()
         self.preview_table.setColumnCount(len(fields) + 2)
         self.preview_table.setHorizontalHeaderLabels(["#", "Page URL"] + fields)
@@ -632,6 +672,12 @@ class MainWindow(QMainWindow):
             lines += [f"{key}: {sum(bool(record.get(key)) for _, record in rows)} / {len(rows)} records populated" for key in fields]
         if len(rows) > 5000:
             lines.append("Table limited to 5000 rows; JSON contains all results.")
+        for page in results:
+            for field, error in page["errors"].items():
+                lines.append(f"{field}: {error} ({page['url']})")
+            for field, info in page.get("diagnostics", {}).items():
+                if info.get("warning"):
+                    lines.append(f"{field}: {info['warning']}")
         self.preview_summary.setPlainText("\n".join(lines))
         self.tabs.setCurrentIndex(2)
         self.log(f"Preview: {len(results)} page(s)")

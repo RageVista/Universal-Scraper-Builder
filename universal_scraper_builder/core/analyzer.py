@@ -138,7 +138,7 @@ def extract_records(html, base_url, selectors, container):
         records.append(record)
     return records, errors
 
-def page_result(html, url, selectors, container=""):
+def page_result(html, url, selectors, container="", diagnostics=False):
     data, errors = extract(html, url, selectors)
     result = {"url": url, "data": data, "errors": errors}
     if container.strip():
@@ -146,6 +146,8 @@ def page_result(html, url, selectors, container=""):
         result["records"] = records
         result["errors"] = {key: value for key, value in errors.items() if key == "next_page"}
         result["errors"].update(record_errors)
+    if diagnostics:
+        result["diagnostics"] = selector_diagnostics(html, url, selectors, container)
     return result
 
 def suggest_containers(html):
@@ -249,3 +251,36 @@ def html_tree(html: str, max_nodes: int = 2000):
         count += 1
         children = [x for x in tag.children if isinstance(x, Tag)]
         stack.extend((child, depth + 1) for child in reversed(children))
+
+def selector_diagnostics(html, url, selectors, container=""):
+    """Inspect selector matches and trace built-in steps without executing custom code."""
+    soup = BeautifulSoup(html, "html.parser")
+    diagnostics = {}
+    for role, rule in selectors.items():
+        candidates = _selector_candidates(rule)
+        if not candidates:
+            continue
+        grouped = bool(container and role != "next_page")
+        info = {"matches": {}, "trace": []}
+        diagnostics[role] = info
+        try:
+            nodes = soup.select(container)[:10] if grouped else [soup]
+            for selector in candidates:
+                matches = [tag for node in nodes for tag in ([node] if grouped and selector == ":scope" else node.select(selector))]
+                info["matches"][selector] = len(matches)
+                if not matches or info["trace"]:
+                    continue
+                attr = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+                value = _extract_value(matches[0], role, url, attr, "text")
+                info["trace"].append({"step":"raw", "value":value[:500]})
+                for step in (rule.get("transformations", []) if isinstance(rule, dict) else []):
+                    if step["op"] == "custom_python":
+                        info["trace"].append({"step":"custom_python", "value":"See accepted extraction result; not rerun for diagnostics"})
+                        break
+                    value = apply_transformations(value, [step])
+                    info["trace"].append({"step":step["op"], "value":value[:500]})
+            if not any(info["matches"].values()):
+                info["warning"] = "Zero selector matches"
+        except Exception as exc:
+            info["warning"] = str(exc)
+    return diagnostics

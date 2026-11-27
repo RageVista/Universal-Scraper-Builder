@@ -27,11 +27,17 @@ class Worker(QObject):
     @Slot()
     def run(self):
         try:
-            if self.task == "load":
+            if self.task == "local":
+                page = self.loaded_page
+                if not self._stop.is_set():
+                    self.preview_ready.emit([page_result(page.html, page.url, self.selectors, self.record_container, diagnostics=True)])
+            elif self.task == "load":
                 self.progress.emit(f"Loading {self.url}")
                 page = fetch(self.url, self.mode, cancel=self._stop)
                 if not self._stop.is_set():
                     self.page_ready.emit(page)
+                    if not self._stop.is_set():
+                        self.preview_ready.emit([page_result(page.html, page.url, self.selectors, self.record_container, diagnostics=True)])
             elif self.task == "preview":
                 url = self.url
                 seen = set()
@@ -44,7 +50,7 @@ class Worker(QObject):
                     page = fetch(url, self.mode, cancel=self._stop)
                     if self._stop.is_set():
                         break
-                    result = page_result(page.html, page.url, self.selectors, self.record_container)
+                    result = page_result(page.html, page.url, self.selectors, self.record_container, diagnostics=True)
                     results.append(result)
                     self.preview_ready.emit(results.copy())
                     following = result["data"].get("next_page", [])

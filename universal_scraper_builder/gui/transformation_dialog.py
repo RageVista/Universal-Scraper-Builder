@@ -83,7 +83,7 @@ class TransformationDialog(QDialog):
             widget.setVisible(i < len(labels))
             widget.setPlaceholderText(labels[i] if i < len(labels) else "")
         self.code.setVisible(op == "custom_python")
-        self.test_code.setVisible(op == "custom_python")
+        self.test_code.setVisible(True)
         hints = {
             "custom_python": "Trusted code only. Runs with your account permissions in a separate process, not a security sandbox. Explicit review required.",
             "regex_extract": "Example: \\d+ with group 0 extracts 22 from In stock (22 available). No match returns no value.",
@@ -161,31 +161,38 @@ class TransformationDialog(QDialog):
             self.refresh(target)
 
     def authorise_test(self):
-        code = self.code.toPlainText()
-        if QMessageBox.warning(self, "Run trusted Python?", "This code can access files, network and account permissions. Only run code you trust.\n\n" + code, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
-            try:
+        row = self.items.currentRow()
+        draft = self.step()
+        proposed = self.steps[:row] + [draft] + self.steps[row+1:] if 0 <= row < len(self.steps) else self.steps + [draft]
+        codes = list(dict.fromkeys(s["code"] for s in [*self.steps, *proposed] if s["op"] == "custom_python"))
+        if codes and QMessageBox.warning(self, "Run trusted Python?", "This code runs with your account permissions. Review every function before executing.\n\n" + "\n\n".join(codes), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            for code in codes:
                 approve_custom_code(code)
-                self.preview_draft(explicit=True)
-            except ValueError as exc:
-                self.draft_output.setText(str(exc))
+            self.preview_draft(explicit=True)
+            self.output.setPlainText(apply_transformations(self.sample.text(), self.steps))
+        except (ValueError, TypeError) as exc:
+            self.output.setPlainText("Sequence error: " + str(exc))
 
     def preview_draft(self, *_args, explicit=False):
         row = self.items.currentRow()
         editing = 0 <= row < len(self.steps)
         prefix = self.steps[:row] if editing else self.steps
         self.draft_label.setText(f"Current step preview — replacing step {row+1}" if editing else "Current step preview — appending a new step")
-        if not explicit and any(s["op"] == "custom_python" for s in [*prefix, self.step()]):
-            self.draft_input.clear()
-            self.draft_output.setText("Custom Python preview requires explicit Run button.")
-            return
+        if not explicit:
+            if any(s["op"] == "custom_python" for s in self.steps):
+                self.output.setPlainText("Run explicit test to refresh saved sequence.")
+            if any(s["op"] == "custom_python" for s in prefix):
+                self.draft_input.setText("Earlier Python step requires explicit test")
+                self.draft_output.setText("Awaiting Python execution")
+                return
         try:
             value = apply_transformations(self.sample.text(), prefix)
             self.draft_input.setText(value)
-        except (ValueError, TypeError) as exc:
-            self.draft_input.clear()
-            self.draft_output.setText("Earlier step error: " + str(exc))
-            return
-        try:
+            if not explicit and self.step()["op"] == "custom_python":
+                self.draft_output.setText("Awaiting Python execution")
+                return
             self.draft_output.setText(apply_transformations(value, [self.step()]))
         except (ValueError, TypeError) as exc:
             self.draft_output.setText("Step error: " + str(exc))
