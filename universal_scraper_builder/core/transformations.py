@@ -1,5 +1,12 @@
 """Ordered, declarative string transformations shared by preview and exports."""
 import re
+import ast
+import math
+import hashlib
+import subprocess
+import sys
+import json
+from threading import Lock
 import posixpath
 from urllib.parse import urlsplit, urlunsplit, parse_qs, quote, unquote
 
@@ -28,6 +35,7 @@ OPERATIONS = {
     "url_replace_component": ("Component: scheme, netloc, path, query, fragment", "New component value"),
     "url_encode": (),
     "url_decode": (),
+    "custom_python": (),
 }
 
 URL_COMPONENTS = ("scheme", "netloc", "path", "query", "fragment")
@@ -45,6 +53,8 @@ def validate_transformations(steps):
         op = step["op"]
         if op in ("replace", "remove") and not step.get("a"):
             raise ValueError("Find text must not be empty")
+        if op == "custom_python":
+            validate_custom_code(step.get("code", ""))
         a, b = step.get("a", ""), step.get("b", "")
         if not isinstance(a, str) or not isinstance(b, str):
             raise ValueError("Transformation parameters must be text")
@@ -102,7 +112,9 @@ def apply_transformations(value, steps):
     for step in steps:
         op = step["op"]
         a, b = step.get("a", ""), step.get("b", "")
-        if op == "replace":
+        if op == "custom_python":
+            value = run_custom_code(step["code"], value)
+        elif op == "replace":
             value = value.replace(a, b)
         elif op == "remove":
             value = value.replace(a, "")
@@ -167,3 +179,143 @@ def apply_conditions(value, conditions):
         if not value.strip():
             return ""
     return value
+
+# Trust is process-local and keyed to exact source, never saved in configuration.
+_CUSTOM_APPROVED = set()
+_CUSTOM_LOCK = Lock()
+
+def validate_custom_code(code):
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("Enter a Python function: def transform(value): ...")
+    try:
+        tree = ast.parse(code)
+        compile(tree, "<custom transformation>", "exec")
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        raise ValueError(str(exc)) from exc
+    if not any(isinstance(node, ast.FunctionDef) and node.name == "transform" for node in tree.body):
+        raise ValueError("Define a function named transform(value)")
+
+def custom_sources(selectors):
+    return list(dict.fromkeys(step.get("code", "") for rule in selectors.values()
+                 if isinstance(rule, dict) for step in rule.get("transformations", [])
+                 if step.get("op") == "custom_python"))
+
+def _custom_key(code):
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+def approve_custom_code(code):
+    validate_custom_code(code)
+    with _CUSTOM_LOCK:
+        _CUSTOM_APPROVED.add(_custom_key(code))
+
+def custom_is_approved(code):
+    with _CUSTOM_LOCK:
+        return _custom_key(code) in _CUSTOM_APPROVED
+
+def run_custom_code(code, value):
+    if not custom_is_approved(code):
+        raise ValueError("Custom Python is not authorised. Review and approve the exact code first.")
+    # Separate process for timeout and crash isolation, NOT a security sandbox.
+    runner = """import json, sys, contextlib
+payload = json.load(sys.stdin)
+namespace = {}
+with contextlib.redirect_stdout(sys.stderr):
+    exec(compile(payload['code'], '<custom transformation>', 'exec'), namespace)
+    result = namespace['transform'](payload['value'])
+if not isinstance(result, str):
+    raise TypeError('transform(value) must return a string')
+print(json.dumps(result, ensure_ascii=True))
+"""
+    try:
+        process = subprocess.run([sys.executable, "-I", "-c", runner],
+                                 input=json.dumps({"code": code, "value": value}),
+                                 encoding="utf-8", capture_output=True, timeout=5,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("Custom Python failed or timed out: " + str(exc)) from exc
+    if process.returncode:
+        raise ValueError("Custom Python error: " + process.stderr[-1000:])
+    try:
+        result = json.loads(process.stdout)
+    except ValueError as exc:
+        raise ValueError("Custom Python returned invalid output") from exc
+    if not isinstance(result, str):
+        raise ValueError("Custom Python must return a string")
+    return result
+
+VALIDATION_OPERATIONS = {
+    "required": (), "min_length": ("Minimum characters",),
+    "max_length": ("Maximum characters",), "numeric": (),
+    "numeric_range": ("Minimum number", "Maximum number"),
+    "valid_url": (), "regex_match": ("Python regex pattern",),
+    "allowed_values": ("Allowed values, one per line",), "unique": (),
+}
+
+def validate_field_rules(rules):
+    if not isinstance(rules, list):
+        raise ValueError("Validation rules must be a list")
+    for rule in rules:
+        op = rule.get("op")
+        if op not in VALIDATION_OPERATIONS:
+            raise ValueError("Unknown validation operation")
+        a, b = rule.get("a", ""), rule.get("b", "")
+        if op in ("min_length", "max_length"):
+            if not a.isdecimal():
+                raise ValueError("Length must be a non-negative integer")
+        if op == "numeric_range":
+            try:
+                low, high = float(a), float(b)
+                if not math.isfinite(low) or not math.isfinite(high) or low > high:
+                    raise ValueError()
+            except (ValueError, TypeError):
+                raise ValueError("Enter a finite numeric range with minimum <= maximum")
+        if op == "regex_match":
+            try:
+                re.compile(a)
+            except re.error as exc:
+                raise ValueError(str(exc)) from exc
+        if op == "allowed_values" and not a.splitlines():
+            raise ValueError("Enter at least one allowed value")
+
+def validate_extracted_values(values, rules):
+    """Reject invalid values, retain valid ones, and report reasons."""
+    validate_field_rules(rules)
+    errors = []
+    for rule in rules:
+        op, a, b = rule["op"], rule.get("a", ""), rule.get("b", "")
+        if op == "required":
+            continue
+        if op == "unique":
+            values = list(dict.fromkeys(values))
+            continue
+        accepted = []
+        for value in values:
+            try:
+                if op == "min_length":
+                    ok = len(value) >= int(a)
+                elif op == "max_length":
+                    ok = len(value) <= int(a)
+                elif op == "numeric":
+                    ok = math.isfinite(float(value))
+                elif op == "numeric_range":
+                    number = float(value)
+                    ok = math.isfinite(number) and float(a) <= number <= float(b)
+                elif op == "valid_url":
+                    parts = urlsplit(value)
+                    ok = parts.scheme in ("http", "https") and bool(parts.hostname) and not any(c.isspace() for c in value)
+                elif op == "regex_match":
+                    ok = re.fullmatch(a, value) is not None
+                elif op == "allowed_values":
+                    ok = value in a.splitlines()
+                else:
+                    ok = True
+            except (ValueError, TypeError):
+                ok = False
+            if ok:
+                accepted.append(value)
+            else:
+                errors.append(f"{op}: rejected {value[:150]!r}")
+        values = accepted
+    if any(rule["op"] == "required" for rule in rules) and not values:
+        errors.append("required: no accepted value")
+    return values, list(dict.fromkeys(errors))

@@ -1,7 +1,7 @@
 """Visual editor for ordered per-value transformations."""
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QComboBox, QPushButton, QListWidget, QDialogButtonBox, QPlainTextEdit)
-from universal_scraper_builder.core.transformations import OPERATIONS, apply_transformations, validate_transformations
+    QComboBox, QPushButton, QListWidget, QDialogButtonBox, QPlainTextEdit, QMessageBox)
+from universal_scraper_builder.core.transformations import OPERATIONS, apply_transformations, validate_transformations, approve_custom_code, custom_is_approved
 
 class TransformationDialog(QDialog):
     def __init__(self, name, steps, sample="", parent=None):
@@ -19,8 +19,18 @@ class TransformationDialog(QDialog):
         layout.addWidget(self.op)
         self.a = QLineEdit()
         self.b = QLineEdit()
+        self.a_label = QLabel()
+        self.b_label = QLabel()
+        layout.addWidget(self.a_label)
         layout.addWidget(self.a)
+        layout.addWidget(self.b_label)
         layout.addWidget(self.b)
+        self.code = QPlainTextEdit("def transform(value):\n    return value.strip()")
+        self.code.setMaximumHeight(140)
+        layout.addWidget(self.code)
+        self.test_code = QPushButton("Review and Run Custom Python")
+        self.test_code.clicked.connect(self.authorise_test)
+        layout.addWidget(self.test_code)
         self.help_text = QLabel()
         self.help_text.setWordWrap(True)
         layout.addWidget(self.help_text)
@@ -59,6 +69,7 @@ class TransformationDialog(QDialog):
         self.op.currentTextChanged.connect(self.preview_draft)
         self.a.textChanged.connect(self.preview_draft)
         self.b.textChanged.connect(self.preview_draft)
+        self.code.textChanged.connect(self.preview_draft)
         self.items.currentRowChanged.connect(self.selected)
         self.operation_changed(self.op.currentText())
         self.refresh()
@@ -66,9 +77,15 @@ class TransformationDialog(QDialog):
     def operation_changed(self, op):
         labels = OPERATIONS[op]
         for i, widget in enumerate((self.a, self.b)):
+            label = (self.a_label, self.b_label)[i]
+            label.setVisible(i < len(labels))
+            label.setText(labels[i] if i < len(labels) else "")
             widget.setVisible(i < len(labels))
             widget.setPlaceholderText(labels[i] if i < len(labels) else "")
+        self.code.setVisible(op == "custom_python")
+        self.test_code.setVisible(op == "custom_python")
         hints = {
+            "custom_python": "Trusted code only. Runs with your account permissions in a separate process, not a security sandbox. Explicit review required.",
             "regex_extract": "Example: \\d+ with group 0 extracts 22 from In stock (22 available). No match returns no value.",
             "regex_replace": "Example: \\s+ with replacement _ replaces whitespace. Python regex syntax; use inline (?i) for case-insensitive matching.",
             "url_filename": "Returns the last path segment without query or fragment. Use field Value type = text for filenames.",
@@ -83,6 +100,8 @@ class TransformationDialog(QDialog):
     def step(self):
         op = self.op.currentText()
         labels = OPERATIONS[op]
+        if op == "custom_python":
+            return {"op": op, "code": self.code.toPlainText()}
         return {"op":op, **({"a":self.a.text()} if labels else {}),
                 **({"b":self.b.text()} if len(labels)>1 else {})}
 
@@ -99,6 +118,8 @@ class TransformationDialog(QDialog):
             self.op.setCurrentText(step["op"])
             self.a.setText(step.get("a",""))
             self.b.setText(step.get("b",""))
+            if step["op"] == "custom_python":
+                self.code.setPlainText(step.get("code",""))
         self.preview_draft()
 
     def new_step(self):
@@ -139,11 +160,24 @@ class TransformationDialog(QDialog):
             self.steps[row], self.steps[target] = self.steps[target], self.steps[row]
             self.refresh(target)
 
-    def preview_draft(self, *_args):
+    def authorise_test(self):
+        code = self.code.toPlainText()
+        if QMessageBox.warning(self, "Run trusted Python?", "This code can access files, network and account permissions. Only run code you trust.\n\n" + code, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
+            try:
+                approve_custom_code(code)
+                self.preview_draft(explicit=True)
+            except ValueError as exc:
+                self.draft_output.setText(str(exc))
+
+    def preview_draft(self, *_args, explicit=False):
         row = self.items.currentRow()
         editing = 0 <= row < len(self.steps)
         prefix = self.steps[:row] if editing else self.steps
         self.draft_label.setText(f"Current step preview — replacing step {row+1}" if editing else "Current step preview — appending a new step")
+        if not explicit and any(s["op"] == "custom_python" for s in [*prefix, self.step()]):
+            self.draft_input.clear()
+            self.draft_output.setText("Custom Python preview requires explicit Run button.")
+            return
         try:
             value = apply_transformations(self.sample.text(), prefix)
             self.draft_input.setText(value)
@@ -165,6 +199,9 @@ class TransformationDialog(QDialog):
             self.buttons.button(QDialogButtonBox.Ok).setEnabled(False)
             return
         self.buttons.button(QDialogButtonBox.Ok).setEnabled(True)
+        if any(s["op"] == "custom_python" for s in self.steps):
+            self.output.setPlainText("Custom Python sequence is not executed automatically. Test explicitly or run the workflow.")
+            return
         try:
             self.output.setPlainText(apply_transformations(self.sample.text(), self.steps))
         except ValueError as exc:

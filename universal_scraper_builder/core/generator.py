@@ -79,7 +79,13 @@ if __name__ == "__main__":
     parser.add_argument("--url", default=CONFIG["start_url"])
     parser.add_argument("--pages", type=int, default=CONFIG["max_pages"])
     parser.add_argument("--mode", choices=["requests", "selenium"], default=CONFIG["fetch_mode"])
+    parser.add_argument("--allow-custom-python", action="store_true", help="Authorise trusted embedded Python code")
     args = parser.parse_args()
+    codes = custom_sources(CONFIG["selectors"])
+    if codes and not args.allow_custom_python:
+        parser.error("Review embedded Python before using --allow-custom-python")
+    for code in codes:
+        approve_custom_code(code)
     if not 1 <= args.pages <= 100:
         parser.error("--pages must be between 1 and 100")
     print(json.dumps(run(args.url, args.pages, args.mode), indent=2, ensure_ascii=False))

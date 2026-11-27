@@ -414,6 +414,17 @@ class WorkflowBuilder(QWidget):
         if errors:
             self.status.setText("\n".join(errors))
             return
+        from universal_scraper_builder.core.transformations import custom_sources, approve_custom_code
+        codes = list(dict.fromkeys(code for stage in self.stages if stage.enabled for code in custom_sources(stage.config.selectors)))
+        if codes:
+            if QMessageBox.warning(self, "Authorise custom Python", "Run only trusted code. It has your account permissions.\n\n" + "\n\n".join(codes), QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+            try:
+                for code in codes:
+                    approve_custom_code(code)
+            except ValueError as exc:
+                self.status.setText(str(exc))
+                return
         self.report = None
         self.main.workflow_results.clear()
         self.activity.clear()

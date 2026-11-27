@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup, Tag
 from soupsieve.util import SelectorSyntaxError
 
 from .models import ROLES
-from .transformations import apply_transformations, apply_conditions
+from .transformations import apply_transformations, apply_conditions, validate_extracted_values
 
 _HINTS = {
     "actress_name": ("h1", "profile-name", "model-name", "actress-name", "user-name", "username", "title"),
@@ -85,6 +85,7 @@ def extract_field(node, role, base_url, rule, grouped=False):
     steps = rule.get("transformations", []) if isinstance(rule, dict) else []
     conditions = rule.get("conditions", []) if isinstance(rule, dict) else []
     errors = []
+    validations = rule.get("validations", []) if isinstance(rule, dict) else []
     for selector in _selector_candidates(rule):
         try:
             matches = [node] if grouped and selector == ":scope" else node.select(selector)
@@ -96,11 +97,14 @@ def extract_field(node, role, base_url, rule, grouped=False):
                         values.append(value)
                 except (ValueError, SyntaxError, TypeError) as exc:
                     errors.append(f"{selector}: {exc}")
+            values, rejected = validate_extracted_values(values, [v for v in validations if v["op"] != "required"])
+            errors.extend(rejected)
             if values:
                 return (values if grouped else list(dict.fromkeys(values))), selector, list(dict.fromkeys(errors))
         except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
             errors.append(f"{selector}: {exc}")
-    return [], "", list(dict.fromkeys(errors))
+    _, missing = validate_extracted_values([], validations)
+    return [], "", list(dict.fromkeys(errors + missing))
 
 
 def extract(html, base_url, selectors):
@@ -126,7 +130,7 @@ def extract_records(html, base_url, selectors, container):
     for node in containers:
         record = {}
         for role, rule in selectors.items():
-            if role == "next_page" or not _selector_candidates(rule):
+            if role == "next_page" or (not _selector_candidates(rule) and not (isinstance(rule, dict) and rule.get("validations"))):
                 continue
             record[role], _, problems = extract_field(node, role, base_url, rule, grouped=True)
             if problems:

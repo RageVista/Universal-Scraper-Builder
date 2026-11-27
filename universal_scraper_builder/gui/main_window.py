@@ -21,6 +21,7 @@ from .workers import Worker
 from .visual_inspector import VisualInspector
 from .workflow_builder import WorkflowBuilder
 from .transformation_dialog import TransformationDialog
+from .validation_dialog import ValidationDialog
 from .field_rules_dialog import FieldRulesDialog
 from .workflow_results import WorkflowResults
 
@@ -179,8 +180,8 @@ class MainWindow(QMainWindow):
         self.extraction_mode.currentIndexChanged.connect(self.sync_extraction_mode)
         self.sync_extraction_mode()
         layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
-        self.rules = QTableWidget(0, 6)
-        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type", "Transformations", "Fallbacks / Conditions"])
+        self.rules = QTableWidget(0, 7)
+        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type", "Transformations", "Fallbacks / Conditions", "Validation"])
         self.rules.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.rules.setColumnWidth(0, 180)
         self.rules.setColumnWidth(2, 150)
@@ -272,6 +273,20 @@ class MainWindow(QMainWindow):
         extra.setText(f"Edit ({len(extra.fallbacks)} / {len(extra.conditions)})")
         extra.clicked.connect(lambda checked=False, b=extra: self.edit_field_rules(b))
         self.rules.setCellWidget(row, 5, extra)
+        validation = QPushButton()
+        validation.rules = deepcopy(rule.get("validations", [])) if isinstance(rule, dict) else []
+        validation.setText(f"Edit ({len(validation.rules)})")
+        validation.clicked.connect(lambda checked=False, b=validation: self.edit_validation(b))
+        self.rules.setCellWidget(row, 6, validation)
+
+    def edit_validation(self, button):
+        row = next((i for i in range(self.rules.rowCount()) if self.rules.cellWidget(i, 6) is button), None)
+        if row is None:
+            return
+        dialog = ValidationDialog(self.rules.item(row, 0).text(), button.rules, self)
+        if dialog.exec():
+            button.rules = dialog.rules
+            button.setText(f"Edit ({len(button.rules)})")
 
     def edit_field_rules(self, button):
         from copy import deepcopy
@@ -387,6 +402,8 @@ class MainWindow(QMainWindow):
                 rules[name]["fallbacks"] = deepcopy(extra.fallbacks)
             if extra.conditions:
                 rules[name]["conditions"] = deepcopy(extra.conditions)
+            if self.rules.cellWidget(row, 6).rules:
+                rules[name]["validations"] = deepcopy(self.rules.cellWidget(row, 6).rules)
         return rules
 
     def _build_preview(self):
