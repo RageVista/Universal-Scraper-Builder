@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,6 +42,21 @@ class CoreTests(unittest.TestCase):
             db.save(SiteConfig(name='Demo', start_url='https://example.org/new'))
             self.assertEqual(len(db.list_sites()), 1)
             self.assertEqual(db.load(id_).start_url, 'https://example.org/new')
+
+    def test_storage_connection_closed_after_success_and_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(Path(tmp) / 'config.sqlite3')
+            with store._connect() as connection:
+                connection.execute('SELECT 1')
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute('SELECT 1')
+            with self.assertRaises(RuntimeError):
+                with store._connect() as connection:
+                    connection.execute("INSERT INTO sites(name,start_url,fetch_mode,selectors_json) VALUES ('Rollback','https://example.org','requests','{}')")
+                    raise RuntimeError('rollback')
+            with self.assertRaises(sqlite3.ProgrammingError):
+                connection.execute('SELECT 1')
+            self.assertEqual(store.list_sites(), [])
 
     def test_generated_script_compiles(self):
         source = generate_script(SiteConfig(name='Demo', start_url='https://example.org', selectors={'aliases': '.alias'}))
