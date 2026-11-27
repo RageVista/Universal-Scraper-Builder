@@ -19,13 +19,14 @@ from universal_scraper_builder.core.storage import ConfigStore
 from universal_scraper_builder.core.results import flatten_results, display_value, export_results
 from .workers import Worker
 from .visual_inspector import VisualInspector
+from .workflow_builder import WorkflowBuilder
 
 LOG = logging.getLogger(__name__)
 
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P2")
+        self.setWindowTitle("Universal Scraper Builder — P3")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -90,6 +91,8 @@ class MainWindow(QMainWindow):
         self.visual_inspector.message.connect(self.log)
         self.tabs.addTab(self.visual_inspector, "Visual Inspector")
         self.sync_fields()
+        self.workflow_builder = WorkflowBuilder(self)
+        self.tabs.addTab(self.workflow_builder, "Workflow Builder")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
