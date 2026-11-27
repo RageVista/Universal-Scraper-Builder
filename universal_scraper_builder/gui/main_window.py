@@ -21,6 +21,7 @@ from .workers import Worker
 from .visual_inspector import VisualInspector
 from .workflow_builder import WorkflowBuilder
 from .transformation_dialog import TransformationDialog
+from .field_rules_dialog import FieldRulesDialog
 from .workflow_results import WorkflowResults
 
 LOG = logging.getLogger(__name__)
@@ -178,13 +179,14 @@ class MainWindow(QMainWindow):
         self.extraction_mode.currentIndexChanged.connect(self.sync_extraction_mode)
         self.sync_extraction_mode()
         layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
-        self.rules = QTableWidget(0, 5)
-        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type", "Transformations"])
+        self.rules = QTableWidget(0, 6)
+        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type", "Transformations", "Fallbacks / Conditions"])
         self.rules.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.rules.setColumnWidth(0, 180)
         self.rules.setColumnWidth(2, 150)
         self.rules.setColumnWidth(3, 110)
-        self.rules.setColumnWidth(4, 140)
+        self.rules.setColumnWidth(4, 125)
+        self.rules.setColumnWidth(5, 155)
         self.rules.setMinimumHeight(220)
         self.rules.itemChanged.connect(self.sync_fields)
         layout.addWidget(self.rules, 1)
@@ -264,6 +266,31 @@ class MainWindow(QMainWindow):
         button.steps = steps
         button.clicked.connect(lambda checked=False, b=button: self.edit_transformations(b))
         self.rules.setCellWidget(row, 4, button)
+        extra = QPushButton()
+        extra.fallbacks = deepcopy(rule.get("fallbacks", [])) if isinstance(rule, dict) else []
+        extra.conditions = deepcopy(rule.get("conditions", [])) if isinstance(rule, dict) else []
+        extra.setText(f"Edit ({len(extra.fallbacks)} / {len(extra.conditions)})")
+        extra.clicked.connect(lambda checked=False, b=extra: self.edit_field_rules(b))
+        self.rules.setCellWidget(row, 5, extra)
+
+    def edit_field_rules(self, button):
+        from copy import deepcopy
+        row = next((i for i in range(self.rules.rowCount()) if self.rules.cellWidget(i, 5) is button), None)
+        if row is None:
+            return
+        name = self.rules.item(row, 0).text()
+        rule = {"selector": self.rules.item(row, 1).text().strip(),
+                "attribute": self.rules.cellWidget(row, 2).currentText(),
+                "value_type": self.rules.cellWidget(row, 3).currentText(),
+                "transformations": deepcopy(self.rules.cellWidget(row, 4).steps),
+                "fallbacks": deepcopy(button.fallbacks),
+                "conditions": deepcopy(button.conditions)}
+        container = self.container.text().strip() if self.extraction_mode.currentIndex() == 1 else ""
+        dialog = FieldRulesDialog(name, rule, self.current_page, container, self)
+        if dialog.exec():
+            button.fallbacks = dialog.fallbacks
+            button.conditions = dialog.conditions
+            button.setText(f"Edit ({len(button.fallbacks)} / {len(button.conditions)})")
 
     def edit_transformations(self, button):
         from copy import deepcopy
@@ -355,6 +382,11 @@ class MainWindow(QMainWindow):
             steps = self.rules.cellWidget(row, 4).steps
             if steps:
                 rules[name]["transformations"] = deepcopy(steps)
+            extra = self.rules.cellWidget(row, 5)
+            if extra.fallbacks:
+                rules[name]["fallbacks"] = deepcopy(extra.fallbacks)
+            if extra.conditions:
+                rules[name]["conditions"] = deepcopy(extra.conditions)
         return rules
 
     def _build_preview(self):

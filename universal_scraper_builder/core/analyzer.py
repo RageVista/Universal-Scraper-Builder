@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup, Tag
 from soupsieve.util import SelectorSyntaxError
 
 from .models import ROLES
-from .transformations import apply_transformations
+from .transformations import apply_transformations, apply_conditions
 
 _HINTS = {
     "actress_name": ("h1", "profile-name", "model-name", "actress-name", "user-name", "username", "title"),
@@ -42,7 +42,7 @@ def element_selector(tag: Tag) -> str:
     return tag.name
 
 
-def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto", value_type: str = "auto", transformations=None) -> str:
+def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto", value_type: str = "auto", transformations=None, conditions=None) -> str:
     if attribute == "text":
         candidate = tag.get_text(" ", strip=True)
     elif attribute != "auto":
@@ -61,7 +61,9 @@ def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto", 
         return ""
     if transformations:
         value = apply_transformations(value, transformations)
-    if not value:
+    if conditions and value.strip():
+        value = apply_conditions(value, conditions)
+    if not value.strip():
         return ""
     if value_type == "url" or (value_type == "auto" and role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}):
         value = urljoin(base_url, value)
@@ -70,27 +72,46 @@ def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto", 
     return value
 
 
-def extract(html: str, base_url: str, selectors: dict[str, str | dict[str, str]]) -> tuple[dict[str, list[str]], dict[str, str]]:
+def _selector_candidates(rule):
+    primary = rule.get("selector", "") if isinstance(rule, dict) else rule
+    fallbacks = rule.get("fallbacks", []) if isinstance(rule, dict) else []
+    return [selector.strip() for selector in [primary, *fallbacks] if selector.strip()]
+
+
+def extract_field(node, role, base_url, rule, grouped=False):
+    """Try each selector in order; only accepted nonempty values stop fallback."""
+    attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+    value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
+    steps = rule.get("transformations", []) if isinstance(rule, dict) else []
+    conditions = rule.get("conditions", []) if isinstance(rule, dict) else []
+    errors = []
+    for selector in _selector_candidates(rule):
+        try:
+            matches = [node] if grouped and selector == ":scope" else node.select(selector)
+            values = []
+            for tag in matches:
+                try:
+                    value = _extract_value(tag, role, base_url, attribute, value_type, steps, conditions)
+                    if value:
+                        values.append(value)
+                except (ValueError, SyntaxError, TypeError) as exc:
+                    errors.append(f"{selector}: {exc}")
+            if values:
+                return (values if grouped else list(dict.fromkeys(values))), selector, list(dict.fromkeys(errors))
+        except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
+            errors.append(f"{selector}: {exc}")
+    return [], "", list(dict.fromkeys(errors))
+
+
+def extract(html, base_url, selectors):
     soup = BeautifulSoup(html, "html.parser")
-    values: dict[str, list[str]] = {}
-    errors: dict[str, str] = {}
+    values, errors = {}, {}
     roles = ROLES if set(selectors).issubset(ROLES) else selectors
     for role in roles:
-        rule = selectors.get(role, "")
-        selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
-        attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
-        value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
-        if not selector:
-            values[role] = []
-            continue
-        try:
-            matches = soup.select(selector)
-            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url, attribute, value_type, rule.get("transformations", []) if isinstance(rule, dict) else []))))
-        except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
-            values[role] = []
-            errors[role] = str(exc)
+        values[role], _, problems = extract_field(soup, role, base_url, selectors.get(role, ""))
+        if problems:
+            errors[role] = "; ".join(problems)
     return values, errors
-
 
 
 def extract_records(html, base_url, selectors, container):
@@ -105,20 +126,11 @@ def extract_records(html, base_url, selectors, container):
     for node in containers:
         record = {}
         for role, rule in selectors.items():
-            if role == "next_page":
+            if role == "next_page" or not _selector_candidates(rule):
                 continue
-            selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
-            if not selector:
-                continue
-            attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
-            value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
-            try:
-                matches = [node] if selector == ":scope" else node.select(selector)
-                values = [_extract_value(tag, role, base_url, attribute, value_type, rule.get("transformations", []) if isinstance(rule, dict) else []) for tag in matches]
-                record[role] = [value for value in values if value]
-            except (ValueError, SyntaxError, TypeError) as exc:
-                record[role] = []
-                errors[role] = str(exc)
+            record[role], _, problems = extract_field(node, role, base_url, rule, grouped=True)
+            if problems:
+                errors[role] = "; ".join(problems)
         records.append(record)
     return records, errors
 
@@ -128,6 +140,7 @@ def page_result(html, url, selectors, container=""):
     if container.strip():
         records, record_errors = extract_records(html, url, selectors, container)
         result["records"] = records
+        result["errors"] = {key: value for key, value in errors.items() if key == "next_page"}
         result["errors"].update(record_errors)
     return result
 

@@ -52,3 +52,38 @@ def apply_transformations(value, steps):
         else:
             value = getattr(value, op)()
     return value
+
+CONDITION_OPERATORS = ("contains", "not_contains", "equals", "not_equals", "starts_with", "ends_with")
+CONDITION_ACTIONS = ("keep", "reject", "replace")
+
+def validate_conditions(conditions):
+    if not isinstance(conditions, list):
+        raise ValueError("Conditions must be a list")
+    for rule in conditions:
+        if not isinstance(rule, dict) or rule.get("operator") not in CONDITION_OPERATORS:
+            raise ValueError("Unknown condition operator")
+        if rule.get("action") not in CONDITION_ACTIONS or rule.get("otherwise", "keep") not in CONDITION_ACTIONS:
+            raise ValueError("Unknown condition action")
+        if not isinstance(rule.get("match", ""), str) or not isinstance(rule.get("replacement", ""), str) or not isinstance(rule.get("else_replacement", ""), str):
+            raise ValueError("Condition parameters must be text")
+
+def apply_conditions(value, conditions):
+    """Apply conditions in order to a transformed value; rejection is terminal."""
+    validate_conditions(conditions)
+    for rule in conditions:
+        op, target = rule["operator"], rule.get("match", "")
+        left, right = (value, target) if rule.get("case_sensitive", True) else (value.casefold(), target.casefold())
+        matched = {"contains": lambda: right in left,
+                   "not_contains": lambda: right not in left,
+                   "equals": lambda: left == right,
+                   "not_equals": lambda: left != right,
+                   "starts_with": lambda: left.startswith(right),
+                   "ends_with": lambda: left.endswith(right)}[op]()
+        action = rule["action"] if matched else rule.get("otherwise", "keep")
+        if action == "reject":
+            return ""
+        if action == "replace":
+            value = rule.get("replacement" if matched else "else_replacement", "")
+        if not value.strip():
+            return ""
+    return value

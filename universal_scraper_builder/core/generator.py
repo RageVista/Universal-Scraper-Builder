@@ -54,7 +54,7 @@ def scrape_page(url, html, selectors):
     # Preserve the original single-stage export contract: omit unconfigured
     # default roles and rules with empty selectors.
     return {key: data[key] for key, rule in selectors.items()
-            if (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()}
+            if _selector_candidates(rule)}
 
 def run(url, max_pages, mode):
     visited, pages = set(), []
