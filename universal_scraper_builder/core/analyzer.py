@@ -40,8 +40,12 @@ def element_selector(tag: Tag) -> str:
     return tag.name
 
 
-def _extract_value(tag: Tag, role: str, base_url: str) -> str:
-    if role == "image_urls":
+def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto") -> str:
+    if attribute == "text":
+        candidate = tag.get_text(" ", strip=True)
+    elif attribute != "auto":
+        candidate = tag.get(attribute)
+    elif role == "image_urls":
         # Explicitly distinguish a thumbnail reference from confirmed full-size URLs.
         candidate = tag.get("data-full") or tag.get("data-original") or tag.get("src") or tag.get("href")
     elif role in {"profile_urls", "gallery_urls", "next_page"}:
@@ -50,7 +54,9 @@ def _extract_value(tag: Tag, role: str, base_url: str) -> str:
         candidate = tag.get_text(" ", strip=True)
     if not candidate:
         return ""
-    value = str(candidate).strip()
+    value = (" ".join(candidate) if isinstance(candidate, list) else str(candidate)).strip()
+    if not value:
+        return ""
     if role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}:
         value = urljoin(base_url, value)
         if urlparse(value).scheme not in {"http", "https"}:
@@ -58,18 +64,20 @@ def _extract_value(tag: Tag, role: str, base_url: str) -> str:
     return value
 
 
-def extract(html: str, base_url: str, selectors: dict[str, str]) -> tuple[dict[str, list[str]], dict[str, str]]:
+def extract(html: str, base_url: str, selectors: dict[str, str | dict[str, str]]) -> tuple[dict[str, list[str]], dict[str, str]]:
     soup = BeautifulSoup(html, "html.parser")
     values: dict[str, list[str]] = {}
     errors: dict[str, str] = {}
     for role in ROLES:
-        selector = selectors.get(role, "").strip()
+        rule = selectors.get(role, "")
+        selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
+        attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
         if not selector:
             values[role] = []
             continue
         try:
             matches = soup.select(selector)
-            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url))))
+            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url, attribute))))
         except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
             values[role] = []
             errors[role] = str(exc)
