@@ -38,12 +38,18 @@ def get_html(url, mode):
 def scrape_page(url, html, selectors):
     soup = BeautifulSoup(html, "html.parser")
     data = {}
-    for role, selector in selectors.items():
+    for role, rule in selectors.items():
+        selector = rule.get("selector", "") if isinstance(rule, dict) else rule
+        attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
         if not selector.strip():
             continue
         results = []
         for tag in soup.select(selector):
-            if role == "image_urls":
+            if attribute == "text":
+                value = tag.get_text(" ", strip=True)
+            elif attribute != "auto":
+                value = tag.get(attribute)
+            elif role == "image_urls":
                 value = tag.get("data-full") or tag.get("data-original") or tag.get("src") or tag.get("href")
             elif role in URL_ROLES:
                 value = tag.get("href") or tag.get("data-url")
@@ -51,7 +57,9 @@ def scrape_page(url, html, selectors):
                 value = tag.get_text(" ", strip=True)
             if not value:
                 continue
-            value = str(value).strip()
+            value = (" ".join(value) if isinstance(value, list) else str(value)).strip()
+            if not value:
+                continue
             if role in URL_ROLES:
                 value = urljoin(url, value)
                 if urlparse(value).scheme not in ("http", "https"):
