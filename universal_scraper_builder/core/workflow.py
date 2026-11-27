@@ -158,7 +158,8 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, mo
                                 key = (page.url,json.dumps(data,sort_keys=True,ensure_ascii=False))
                                 if nav_mode == 'actions' and key in captured:
                                     continue
-                                captured.add(key)
+                                if nav_mode == 'actions':
+                                    captured.add(key)
                                 records.append({'parent_id':parent_id,'url':page.url,'data':data})
                             if not throttle():
                                 break

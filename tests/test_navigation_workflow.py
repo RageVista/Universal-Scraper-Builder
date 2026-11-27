@@ -18,11 +18,11 @@ class NavigationWorkflowTests(unittest.TestCase):
         stage=self.stage()
         pages=[FetchedPage("https://example.org/","<article><h2>One</h2></article>",None,"selenium"),
                FetchedPage("https://example.org/2","<article><h2>Two</h2></article>",None,"selenium")]
-        with patch("universal_scraper_builder.core.workflow_navigation.stage_browser_pages",return_value=iter(pages)):
+        with patch("universal_scraper_builder.core.workflow_navigation.stage_browser_pages",return_value=(p for p in pages)):
             native=run_workflow([stage],Event())
         ns={"__name__":"export_test"}
         exec(generate_workflow_script([stage]),ns)
-        ns["stage_browser_pages"]=lambda *a,**kw:iter(pages)
+        ns["stage_browser_pages"]=lambda *a,**kw:(p for p in pages)
         self.assertEqual(native,ns["run_workflow"](ns["stages_from_data"](ns["CONFIG"]),Event()))
         self.assertEqual(len(native["stages"][0]["records"]),2)
     def test_store_roundtrip(self):

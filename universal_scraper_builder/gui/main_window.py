@@ -3,7 +3,7 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QUrl
+from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -28,6 +28,14 @@ from .navigation_tab import NavigationTab
 
 LOG = logging.getLogger(__name__)
 
+class ComboWheelGuard(QObject):
+    """Do not change closed dropdowns by scrolling over them."""
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel and isinstance(watched, QComboBox) and not watched.view().isVisible():
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
@@ -40,6 +48,8 @@ class MainWindow(QMainWindow):
         self.thread = None
         self.worker = None
         self._build()
+        self._wheel_guard = ComboWheelGuard(self)
+        QApplication.instance().installEventFilter(self._wheel_guard)
         self.refresh_sites()
 
     def _button(self, label, callback):
@@ -529,6 +539,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _start(self, task):
+        if self.navigation.thread is not None:
+            self.log('Browser navigation is running')
+            return
         if self.workflow_builder.thread is not None:
             self.log("A workflow is running")
             return
@@ -621,7 +634,7 @@ class MainWindow(QMainWindow):
             return
         try:
             config = self.current_config()
-            if self.thread is not None or self.workflow_builder.thread is not None:
+            if self.thread is not None or self.workflow_builder.thread is not None or self.navigation.thread is not None:
                 self.log("A task is already running")
                 return
             if not self.approve_preview_python(config.selectors):
