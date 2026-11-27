@@ -15,11 +15,15 @@ class TransformationDialog(QDialog):
         layout.addWidget(self.items, 1)
         self.op = QComboBox()
         self.op.addItems(list(OPERATIONS))
+        self.op.setMaxVisibleItems(24)
         layout.addWidget(self.op)
         self.a = QLineEdit()
         self.b = QLineEdit()
         layout.addWidget(self.a)
         layout.addWidget(self.b)
+        self.help_text = QLabel()
+        self.help_text.setWordWrap(True)
+        layout.addWidget(self.help_text)
         self.op.currentTextChanged.connect(self.operation_changed)
         bar = QHBoxLayout()
         for name, action in [("Add Step", self.add), ("Update Selected", self.update_step),
@@ -64,6 +68,17 @@ class TransformationDialog(QDialog):
         for i, widget in enumerate((self.a, self.b)):
             widget.setVisible(i < len(labels))
             widget.setPlaceholderText(labels[i] if i < len(labels) else "")
+        hints = {
+            "regex_extract": "Example: \\d+ with group 0 extracts 22 from In stock (22 available). No match returns no value.",
+            "regex_replace": "Example: \\s+ with replacement _ replaces whitespace. Python regex syntax; use inline (?i) for case-insensitive matching.",
+            "url_filename": "Returns the last path segment without query or fragment. Use field Value type = text for filenames.",
+            "url_domain": "Returns the hostname without port. Relative URLs have no hostname until resolved.",
+            "url_query_param": "Returns the first decoded value of the named query parameter.",
+            "url_encode": "Encodes a single URL component, including slash and colon; not an entire URL.",
+            "url_replace_component": "Replace scheme, netloc (host and optional port), path, query or fragment. Empty replacement removes that component.",
+        }
+        self.help_text.setText(hints.get(op, "URL operations run before final URL resolution. Use Value type = text when extracting URL components." if op.startswith("url_") else ""))
+        self.help_text.setVisible(bool(self.help_text.text()))
 
     def step(self):
         op = self.op.currentText()
@@ -92,12 +107,22 @@ class TransformationDialog(QDialog):
         self.preview_draft()
 
     def add(self):
+        try:
+            validate_transformations([self.step()])
+        except ValueError as exc:
+            self.draft_output.setText("Step error: " + str(exc))
+            return
         self.steps.append(self.step())
         self.refresh()
 
     def update_step(self):
         row = self.items.currentRow()
         if row >= 0:
+            try:
+                validate_transformations([self.step()])
+            except ValueError as exc:
+                self.draft_output.setText("Step error: " + str(exc))
+                return
             self.steps[row] = self.step()
             self.refresh(row)
 

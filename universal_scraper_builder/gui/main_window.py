@@ -29,7 +29,7 @@ LOG = logging.getLogger(__name__)
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P3")
+        self.setWindowTitle("Universal Scraper Builder — P4")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
