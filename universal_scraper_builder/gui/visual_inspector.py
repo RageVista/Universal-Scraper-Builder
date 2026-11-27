@@ -4,7 +4,7 @@ import json
 from PySide6.QtCore import QUrl, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit,
-    QComboBox, QPlainTextEdit, QSplitter,
+    QComboBox, QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -62,7 +62,7 @@ INSTALL = r"""
 
 
 class VisualInspector(QWidget):
-    assigned = Signal(str, str)
+    assigned = Signal(str, str, str)
     message = Signal(str)
 
     def __init__(self, url_provider, parent=None):
@@ -72,6 +72,7 @@ class VisualInspector(QWidget):
         self.pending = False
         self.generation = 0
         self.last_result = None
+        self.selected_data = {}
         layout = QVBoxLayout(self)
         toolbar = QHBoxLayout()
         self.load_button = QPushButton("Load Website")
@@ -103,10 +104,30 @@ class VisualInspector(QWidget):
         highlight = QPushButton("Highlight Matches")
         highlight.clicked.connect(self.highlight)
         form.addWidget(highlight)
-        form.addWidget(QLabel("Selected element attributes and text"))
-        self.details = QPlainTextEdit()
-        self.details.setReadOnly(True)
+        self.tag_label = QLabel("HTML tag: —")
+        form.addWidget(self.tag_label)
+        self.count_label = QLabel("Matches: —")
+        form.addWidget(self.count_label)
+        form.addWidget(QLabel("Available attributes (click to select)"))
+        self.details = QTableWidget(0, 2)
+        self.details.setHorizontalHeaderLabels(["Attribute", "Value"])
+        self.details.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.details.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.details.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.details.cellClicked.connect(self.choose_attribute)
         form.addWidget(self.details, 1)
+        form.addWidget(QLabel("Extract attribute"))
+        self.attribute = QComboBox()
+        self.attribute.setEditable(True)
+        self.attribute.addItems(["auto", "text"])
+        form.addWidget(self.attribute)
+        form.addWidget(QLabel("Selected element value"))
+        self.value = QPlainTextEdit()
+        self.value.setReadOnly(True)
+        self.value.setMaximumHeight(85)
+        form.addWidget(self.value)
+        self.attribute.currentTextChanged.connect(self.update_value)
+        form.addWidget(QLabel("Assign to field"))
         self.role = QComboBox()
         self.role.addItems(ROLES)
         form.addWidget(self.role)
@@ -141,7 +162,13 @@ class VisualInspector(QWidget):
         self.inspect_button.setChecked(False)
         self.inspect_button.setEnabled(False)
         self.selector.clear()
-        self.details.clear()
+        self.details.setRowCount(0)
+        self.selected_data = {}
+        self.attribute.clear()
+        self.attribute.addItems(["auto", "text"])
+        self.value.clear()
+        self.tag_label.setText("HTML tag: —")
+        self.count_label.setText("Matches: —")
         self.last_result = None
         self.status.setText("Loading website...")
 
@@ -189,8 +216,27 @@ class VisualInspector(QWidget):
             return
         self.last_result = raw
         self.selector.setText(result["selector"])
-        self.details.setPlainText(json.dumps(result, indent=2, ensure_ascii=False))
+        self.selected_data = result
+        self.tag_label.setText("HTML tag: " + result["tag"])
+        self.count_label.setText("Matches: " + str(result["count"]))
+        rows = [("text", result["text"])] + list(result["attributes"].items())
+        self.details.setRowCount(len(rows))
+        self.attribute.clear()
+        self.attribute.addItems(["auto"] + [name for name, _ in rows])
+        for i, (name, value) in enumerate(rows):
+            self.details.setItem(i, 0, QTableWidgetItem(name))
+            self.details.setItem(i, 1, QTableWidgetItem(value))
+        self.attribute.setCurrentText("auto")
+        self.update_value()
         self.status.setText(f'{result["count"]} matching elements')
+
+    def choose_attribute(self, row, _column):
+        self.attribute.setCurrentText(self.details.item(row, 0).text())
+
+    def update_value(self, *_args):
+        name = self.attribute.currentText()
+        value = self.selected_data.get("text", "") if name == "text" else self.selected_data.get("attributes", {}).get(name, "")
+        self.value.setPlainText(value if name != "auto" else "Automatic extraction depends on assigned field.")
 
     def highlight(self):
         selector = self.selector.text().strip()
@@ -203,10 +249,11 @@ class VisualInspector(QWidget):
         if not raw:
             return
         result = json.loads(raw)
+        self.count_label.setText("Matches: " + str(result["count"]))
         self.status.setText(result["error"] or f'{result["count"]} matching elements')
 
     def assign(self):
         selector = self.selector.text().strip()
         if selector:
-            self.assigned.emit(self.role.currentText(), selector)
+            self.assigned.emit(self.role.currentText(), selector, self.attribute.currentText().strip() or "auto")
             self.status.setText("Selector assigned. Test it in Selector Builder.")
