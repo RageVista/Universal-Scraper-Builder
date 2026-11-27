@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QDialog,
     QFormLayout, QLineEdit, QComboBox, QSpinBox, QCheckBox, QDialogButtonBox,
     QMessageBox, QPlainTextEdit, QFileDialog)
-from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow
+from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow, url_fields
 from universal_scraper_builder.core.models import SiteConfig, resolve_preset
 from universal_scraper_builder.core.fetch import validate_url
 
@@ -41,6 +41,7 @@ class WorkflowBuilder(QWidget):
         self.thread = None
         self.worker = None
         self.report = None
+        self.edit_buttons = []
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Build ordered stages using the existing Selector Builder. Each stage keeps its own rules."))
         saved = QHBoxLayout()
@@ -53,19 +54,26 @@ class WorkflowBuilder(QWidget):
             button = QPushButton(label)
             button.clicked.connect(action)
             saved.addWidget(button)
+            self.edit_buttons.append(button)
         layout.addLayout(saved)
         self.refresh_saved()
         bar = QHBoxLayout()
-        for name, action in [("Add Current as Stage", self.add_current), ("Configure Stage", self.configure),
+        for name, action in [("Add Current as Stage", self.add_current), ("Add Blank Stage", self.add_blank), ("Duplicate Stage", self.duplicate), ("Configure Stage", self.configure),
                              ("Edit Rules in Builder", self.edit_rules), ("Update Stage Rules", self.update_rules),
                              ("Remove", self.remove), ("Move Up", lambda: self.move(-1)),
                              ("Move Down", lambda: self.move(1))]:
             button = QPushButton(name)
             button.clicked.connect(action)
             bar.addWidget(button)
+            if name != "Update Stage Rules":
+                self.edit_buttons.append(button)
+            else:
+                self.update_button = button
+                button.setEnabled(False)
         layout.addLayout(bar)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(["Stage", "Name", "URL source", "Method", "Pages", "Fields", "Enabled"])
+        self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -96,6 +104,44 @@ class WorkflowBuilder(QWidget):
         self.activity.setReadOnly(True)
         self.activity.setMaximumBlockCount(2000)
         layout.addWidget(self.activity, 1)
+
+    def sync_controls(self):
+        editing = self.editing_id is not None
+        running = self.thread is not None
+        for button in self.edit_buttons:
+            button.setEnabled(not editing and not running)
+        self.update_button.setEnabled(editing and not running)
+        self.run_button.setEnabled(not editing and not running)
+        self.table.setEnabled(not editing and not running)
+
+    def add_blank(self):
+        try:
+            config = self.main.current_config()
+            config.selectors = {}
+            config.record_container = ""
+            config.preset = "Custom Website"
+            config.max_pages = 1
+            s = snapshot(config, f"Stage {len(self.stages)+1}")
+            if self.stages:
+                s.source_stage = self.stages[-1].id
+            self.stages.append(s)
+            self.refresh(s.id)
+            self.configure()
+        except Exception as exc:
+            QMessageBox.warning(self, "Workflow", str(exc))
+
+    def duplicate(self):
+        s = self.selected()
+        if not s:
+            return
+        copy = snapshot(s.config, s.name + " copy")
+        copy.source_stage = s.source_stage
+        copy.source_field = s.source_field
+        copy.max_inputs = s.max_inputs
+        copy.enabled = s.enabled
+        self.stages.insert(self.stages.index(s)+1, copy)
+        self.refresh(copy.id)
+        self.status.setText("Stage duplicated. Configure its source and rules before running.")
 
     def selected(self):
         row = self.table.currentRow()
@@ -158,7 +204,7 @@ class WorkflowBuilder(QWidget):
             field.clear()
             parent = next((p for p in self.stages if p.id == source.currentData()), None)
             if parent:
-                field.addItems([key for key in parent.config.selectors if key != "next_page"])
+                field.addItems(url_fields(parent.config.selectors))
         source.currentIndexChanged.connect(fields)
         fields()
         field.setCurrentText(s.source_field)
@@ -216,27 +262,57 @@ class WorkflowBuilder(QWidget):
         self.main.active_preset = resolve_preset(c.preset, c.selectors)
         self.main.preset.setCurrentText(self.main.active_preset)
         self.main.set_rules(c.selectors)
-        self.main.container.setText(c.record_container)
+        self.main.set_record_container(c.record_container)
         self.main.current_page = None
         self.main.dom.clear()
         self.main.html_source.clear()
         self.main.suggestion_table.setRowCount(0)
         self.editing_id = s.id
+        self.main.set_stage_editing(s.name)
+        self.sync_controls()
         self.status.setText("Editing " + s.name + ". Analyse its sample URL, then return here and click Update Stage Rules.")
         self.main.tabs.setCurrentIndex(1)
 
     def update_rules(self):
-        s = self.selected()
-        if not s or s.id != self.editing_id:
+        s = next((stage for stage in self.stages if stage.id == self.editing_id), None)
+        if not s:
             QMessageBox.warning(self, "Workflow", "Choose Edit Rules in Builder for this stage first.")
             return
         try:
             s.config = deepcopy(self.main.current_config())
             self.editing_id = None
+            self.main.set_stage_editing()
+            self.sync_controls()
             self.refresh(s.id)
             self.status.setText("Updated " + s.name)
+            self.main.tabs.setCurrentWidget(self)
         except Exception as exc:
             QMessageBox.warning(self, "Workflow", str(exc))
+
+    def cancel_edit(self):
+        if self.editing_id is None:
+            return
+        if QMessageBox.question(self, "Cancel stage editing", "Discard unsaved changes to this stage?") != QMessageBox.Yes:
+            return
+        s = next((stage for stage in self.stages if stage.id == self.editing_id), None)
+        if s:
+            c = s.config
+            self.main.url.setText(c.start_url)
+            self.main.mode.setCurrentText(c.fetch_mode)
+            self.main.pages.setValue(c.max_pages)
+            self.main.active_preset = resolve_preset(c.preset, c.selectors)
+            self.main.preset.setCurrentText(self.main.active_preset)
+            self.main.set_rules(c.selectors)
+            self.main.set_record_container(c.record_container)
+            self.main.current_page = None
+            self.main.dom.clear()
+            self.main.html_source.clear()
+            self.main.suggestion_table.setRowCount(0)
+        self.editing_id = None
+        self.main.set_stage_editing()
+        self.sync_controls()
+        self.status.setText("Stage editing cancelled.")
+        self.main.tabs.setCurrentWidget(self)
 
     def remove(self):
         s = self.selected()
@@ -301,6 +377,7 @@ class WorkflowBuilder(QWidget):
             self.status.setText("\n".join(errors))
             return
         self.report = None
+        self.main.workflow_results.clear()
         self.activity.clear()
         self.thread = QThread(self)
         self.worker = WorkflowWorker(self.stages)
@@ -313,7 +390,7 @@ class WorkflowBuilder(QWidget):
         self.worker.finished.connect(self.worker.deleteLater)
         self.thread.finished.connect(self.finish_run)
         self.thread.finished.connect(self.thread.deleteLater)
-        self.run_button.setEnabled(False)
+        self.sync_controls()
         self.stop_button.setEnabled(True)
         self.main.start_btn.setEnabled(False)
         self.status.setText("Running workflow...")
@@ -328,6 +405,7 @@ class WorkflowBuilder(QWidget):
     @Slot(object)
     def show_report(self, report):
         self.report = report
+        self.main.workflow_results.set_report(report)
         self.status.setText("Workflow " + report["status"])
         for stage in report["stages"]:
             self.activity.appendPlainText(f"{stage['name']}: {stage['processed']}/{stage['inputs']} inputs, {len(stage['records'])} records, {len(stage['errors'])} errors")
@@ -336,7 +414,7 @@ class WorkflowBuilder(QWidget):
     def finish_run(self):
         self.worker = None
         self.thread = None
-        self.run_button.setEnabled(True)
+        self.sync_controls()
         self.stop_button.setEnabled(False)
         self.main.start_btn.setEnabled(True)
 

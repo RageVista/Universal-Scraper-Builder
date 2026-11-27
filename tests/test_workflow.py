@@ -19,3 +19,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(validate_stages([b,a]))
         a.enabled = False
         self.assertTrue(validate_stages([a,b]))
+
+    def test_url_fields(self):
+        from universal_scraper_builder.core.workflow import url_fields
+        rules = {"name":{"selector":"h1","value_type":"text"},
+                 "detail":{"selector":"a","value_type":"url"},
+                 "profile_urls":"a.profile",
+                 "next_page":{"selector":"a.next","value_type":"url"},
+                 "blank":{"selector":"","value_type":"url"},
+                 "ambiguous":{"selector":"a","attribute":"href"}}
+        self.assertEqual(url_fields(rules), ["detail", "profile_urls"])

@@ -17,6 +17,19 @@ class Stage:
 def snapshot(config, name):
     return Stage(name=name, config=deepcopy(config))
 
+def url_fields(selectors):
+    """Return fields with a configured selector and URL extraction semantics."""
+    result = []
+    for name, rule in selectors.items():
+        if name == "next_page":
+            continue
+        selector = rule.get("selector", "") if isinstance(rule, dict) else rule
+        kind = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
+        if selector.strip() and (kind == "url" or
+                (kind == "auto" and name in {"profile_urls", "gallery_urls", "image_urls"})):
+            result.append(name)
+    return result
+
 def validate_stages(stages):
     errors = []
     earlier = {}
@@ -37,8 +50,8 @@ def validate_stages(stages):
                 selector = rule.get("selector", "") if isinstance(rule, dict) else rule
                 if not selector or stage.source_field == "next_page":
                     errors.append(f"{label}: select an extracted URL field from its source.")
-                elif isinstance(rule, dict) and rule.get("value_type") == "text":
-                    errors.append(f"{label}: source field is configured as text, not URL.")
+                elif stage.source_field not in url_fields(parent.config.selectors):
+                    errors.append(f"{label}: source field must use URL value type.")
         elif stage.enabled and earlier:
             errors.append(f"{label}: link this stage to an earlier stage.")
         if not 1 <= stage.max_inputs <= 1000:
@@ -81,6 +94,8 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
         entry = {"id": stage.id, "name": stage.name, "inputs": len(jobs),
                  "processed": 0, "pages": [], "records": out, "errors": []}
         report["stages"].append(entry)
+        if stage.source_stage and not jobs:
+            entry["errors"].append({"url": "", "field": stage.source_field, "message": "No valid input URLs from source stage"})
         progress(f"{stage.name}: {len(jobs)} input URL(s)")
         for index, (start, parent_id) in enumerate(jobs):
             if cancel.is_set():
@@ -99,6 +114,7 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
                     entry["pages"].append({"url": page.url, "parent_id": parent_id, "errors": result["errors"]})
                     for key, message in result["errors"].items():
                         entry["errors"].append({"url": page.url, "field": key, "message": message})
+                        progress(f"{stage.name}: {key}: {message} ({page.url})")
                     records = result.get("records", [{k:v for k,v in result["data"].items() if k != "next_page"}])
                     for data in records:
                         out.append({"id": f"{stage.id}:{len(out)+1}", "parent_id": parent_id,

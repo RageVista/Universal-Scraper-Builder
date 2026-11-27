@@ -20,6 +20,7 @@ from universal_scraper_builder.core.results import flatten_results, display_valu
 from .workers import Worker
 from .visual_inspector import VisualInspector
 from .workflow_builder import WorkflowBuilder
+from .workflow_results import WorkflowResults
 
 LOG = logging.getLogger(__name__)
 
@@ -55,8 +56,10 @@ class MainWindow(QMainWindow):
         self.site_list = QComboBox()
         self.site_list.setMinimumWidth(160)
         top.addWidget(self.site_list)
-        top.addWidget(self._button("Load Saved", self.load_site))
-        top.addWidget(self._button("Save Config", self.save_site))
+        self.load_site_button = self._button("Load Saved", self.load_site)
+        self.save_site_button = self._button("Save Config", self.save_site)
+        top.addWidget(self.load_site_button)
+        top.addWidget(self.save_site_button)
         top.addWidget(self._button("Export .py", self.export))
 
         source = QHBoxLayout()
@@ -87,12 +90,14 @@ class MainWindow(QMainWindow):
         self._build_logs()
         self.visual_inspector = VisualInspector(self.url.text, self)
         self.visual_inspector.assigned.connect(self.assign_visual_selector)
-        self.visual_inspector.container_assigned.connect(self.container.setText)
+        self.visual_inspector.container_assigned.connect(self.set_record_container)
         self.visual_inspector.message.connect(self.log)
         self.tabs.addTab(self.visual_inspector, "Visual Inspector")
         self.sync_fields()
         self.workflow_builder = WorkflowBuilder(self)
         self.tabs.addTab(self.workflow_builder, "Workflow Builder")
+        self.workflow_results = WorkflowResults(self)
+        self.tabs.addTab(self.workflow_results, "Workflow Results")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
@@ -132,6 +137,21 @@ class MainWindow(QMainWindow):
     def _build_selectors(self):
         page = QWidget()
         layout = QVBoxLayout(page)
+        self.stage_edit_bar = QWidget()
+        edit_row = QHBoxLayout(self.stage_edit_bar)
+        edit_row.setContentsMargins(0, 0, 0, 0)
+        self.stage_edit_label = QLabel()
+        edit_row.addWidget(self.stage_edit_label, 1)
+        edit_row.addWidget(self._button("Save Stage Rules", lambda: self.workflow_builder.update_rules()))
+        edit_row.addWidget(self._button("Cancel Editing", lambda: self.workflow_builder.cancel_edit()))
+        layout.addWidget(self.stage_edit_bar)
+        self.stage_edit_bar.hide()
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel("Extraction mode:"))
+        self.extraction_mode = QComboBox()
+        self.extraction_mode.addItems(["Single record per page", "Multiple records per page"])
+        mode_row.addWidget(self.extraction_mode, 1)
+        layout.addLayout(mode_row)
         preset_row = QHBoxLayout()
         self.preset = QComboBox()
         self.preset.addItems(["ImageScraper", "Custom Website", "Product Catalogue"])
@@ -147,11 +167,15 @@ class MainWindow(QMainWindow):
         self.container = QLineEdit()
         self.container.setPlaceholderText("Optional: article.product_pod")
         container_row.addWidget(self.container, 1)
-        container_row.addWidget(self._button("Suggest Containers", self.choose_container))
-        container_row.addWidget(self._button("Test Container", self.test_container))
+        self.suggest_container_btn = self._button("Suggest Containers", self.choose_container)
+        self.test_container_btn = self._button("Test Container", self.test_container)
+        container_row.addWidget(self.suggest_container_btn)
+        container_row.addWidget(self.test_container_btn)
         layout.addLayout(container_row)
-        self.container_status = QLabel("Blank = independent field lists; next_page is always page-level.")
+        self.container_status = QLabel()
         layout.addWidget(self.container_status)
+        self.extraction_mode.currentIndexChanged.connect(self.sync_extraction_mode)
+        self.sync_extraction_mode()
         layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
         self.rules = QTableWidget(0, 4)
         self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type"])
@@ -174,6 +198,23 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Double-click a suggested row to populate its selector:"))
         layout.addWidget(self.suggestion_table, 1)
         self.tabs.addTab(page, "Selector Builder")
+
+    def sync_extraction_mode(self, *_args):
+        multiple = self.extraction_mode.currentIndex() == 1
+        for widget in (self.container, self.suggest_container_btn, self.test_container_btn):
+            widget.setEnabled(multiple)
+        self.container_status.setText("Define a repeating container; next_page is page-level." if multiple
+                                      else "Single page: no record container. Preview shows independent field values.")
+
+    def set_record_container(self, selector):
+        self.container.setText(selector)
+        self.extraction_mode.setCurrentIndex(1 if selector.strip() else 0)
+
+    def set_stage_editing(self, name=None):
+        self.stage_edit_label.setText("Currently editing: " + name if name else "")
+        self.stage_edit_bar.setVisible(bool(name))
+        self.load_site_button.setEnabled(not name)
+        self.save_site_button.setEnabled(not name)
 
     def choose_container(self):
         if self.current_page is None:
@@ -270,7 +311,7 @@ class MainWindow(QMainWindow):
         else:
             rules = {"name": {"attribute": "text"}, "next_page": {"attribute": "href", "value_type": "url"}}
         self.set_rules(rules)
-        self.container.clear()
+        self.set_record_container("")
 
     def collect_rules(self):
         rules = {}
@@ -328,9 +369,12 @@ class MainWindow(QMainWindow):
         LOG.info(msg)
 
     def current_config(self):
+        container = self.container.text().strip() if self.extraction_mode.currentIndex() == 1 else ""
+        if self.extraction_mode.currentIndex() == 1 and not container:
+            raise ValueError("Multiple records mode requires a Record Container selector.")
         return SiteConfig(name=self.site_name.text().strip(), start_url=validate_url(self.url.text()),
                           fetch_mode=self.mode.currentText(), max_pages=self.pages.value(),
-                          selectors=self.collect_rules(), record_container=self.container.text().strip(), preset=self.active_preset)
+                          selectors=self.collect_rules(), record_container=container, preset=self.active_preset)
 
     def refresh_sites(self):
         self.site_list.clear()
@@ -352,7 +396,7 @@ class MainWindow(QMainWindow):
         self.active_preset = resolve_preset(config.preset, rules)
         self.preset.setCurrentText(self.active_preset)
         self.set_rules(rules)
-        self.container.setText(config.record_container)
+        self.set_record_container(config.record_container)
         self.current_page = None
         self.dom.clear()
         self.html_source.clear()
@@ -391,6 +435,9 @@ class MainWindow(QMainWindow):
         self._start("preview")
 
     def _start(self, task):
+        if self.workflow_builder.thread is not None:
+            self.log("A workflow is running")
+            return
         if self.thread is not None:
             self.log("A task is already running")
             return
