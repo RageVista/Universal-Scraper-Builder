@@ -50,7 +50,11 @@ def get_html(url, mode):
 ''' + "\n\n".join(_standalone_source(_source(name)) for name in ("models", "transformations", "analyzer")) + '''
 
 def scrape_page(url, html, selectors):
-    return extract(html, url, selectors)[0]
+    data, _ = extract(html, url, selectors)
+    # Preserve the original single-stage export contract: omit unconfigured
+    # default roles and rules with empty selectors.
+    return {key: data[key] for key, rule in selectors.items()
+            if (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()}
 
 def run(url, max_pages, mode):
     visited, pages = set(), []
