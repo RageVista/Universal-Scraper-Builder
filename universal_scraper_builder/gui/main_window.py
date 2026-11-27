@@ -84,13 +84,20 @@ class MainWindow(QMainWindow):
         self.visual_inspector.assigned.connect(self.assign_visual_selector)
         self.visual_inspector.message.connect(self.log)
         self.tabs.addTab(self.visual_inspector, "Visual Inspector")
+        self.sync_fields()
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
     def assign_visual_selector(self, role, selector, attribute):
-        self.selectors[role].setText(selector)
-        self.attributes[role].setCurrentText(attribute)
-        self.log(f"Visual selector assigned: {role}: {selector}")
+        for row in range(self.rules.rowCount()):
+            if self.rules.item(row, 0).text().strip() == role:
+                self.rules.item(row, 1).setText(selector)
+                self.rules.cellWidget(row, 2).setCurrentText(attribute)
+                if role not in ROLES and attribute in {"href", "src", "data-src", "data-full", "data-original", "data-url"}:
+                    self.rules.cellWidget(row, 3).setCurrentText("url")
+                self.log(f"Visual selector assigned: {role}: {selector}")
+                return
+        self.log("Add the field in Selector Builder first.")
 
     def _build_inspector(self):
         page = QWidget()
@@ -117,23 +124,27 @@ class MainWindow(QMainWindow):
     def _build_selectors(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        group = QGroupBox("Selectors (editable; CSS syntax)")
-        form = QFormLayout(group)
-        self.selectors = {}
-        self.attributes = {}
-        for role in ROLES:
-            entry = QLineEdit()
-            entry.setPlaceholderText(f"e.g. {('h1' if role == 'actress_name' else 'a.' + role.replace('_urls',''))}")
-            self.selectors[role] = entry
-            attribute = QComboBox()
-            attribute.setEditable(True)
-            attribute.addItems(["auto", "text", "title", "href", "src", "data-src", "data-full", "alt"])
-            self.attributes[role] = attribute
-            row = QHBoxLayout()
-            row.addWidget(entry, 1)
-            row.addWidget(attribute)
-            form.addRow(role.replace("_", " ").title(), row)
-        layout.addWidget(group)
+        preset_row = QHBoxLayout()
+        self.preset = QComboBox()
+        self.preset.addItems(["ImageScraper", "Custom Website", "Product Catalogue"])
+        preset_row.addWidget(QLabel("Preset:"))
+        preset_row.addWidget(self.preset)
+        preset_row.addWidget(self._button("Apply Preset", self.apply_preset))
+        preset_row.addStretch()
+        preset_row.addWidget(self._button("Add Field", self.add_field))
+        preset_row.addWidget(self._button("Delete Selected", self.delete_fields))
+        layout.addLayout(preset_row)
+        layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
+        self.rules = QTableWidget(0, 4)
+        self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type"])
+        self.rules.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.rules.setColumnWidth(0, 180)
+        self.rules.setColumnWidth(2, 150)
+        self.rules.setColumnWidth(3, 110)
+        self.rules.setMinimumHeight(220)
+        self.rules.itemChanged.connect(self.sync_fields)
+        layout.addWidget(self.rules, 1)
+        self.set_rules({role: "" for role in ROLES})
         actions = QHBoxLayout()
         actions.addWidget(self._button("Suggest Selectors", self.make_suggestions))
         actions.addWidget(self._button("Test on Loaded HTML", self.test_local))
@@ -145,6 +156,88 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Double-click a suggested row to populate its selector:"))
         layout.addWidget(self.suggestion_table, 1)
         self.tabs.addTab(page, "Selector Builder")
+
+    def append_rule(self, name, rule=""):
+        row = self.rules.rowCount()
+        self.rules.insertRow(row)
+        self.rules.setItem(row, 0, QTableWidgetItem(name))
+        selector = rule.get("selector", "") if isinstance(rule, dict) else rule
+        self.rules.setItem(row, 1, QTableWidgetItem(selector))
+        attribute = QComboBox()
+        attribute.setEditable(True)
+        attribute.addItems(["auto", "text", "title", "href", "src", "alt", "data-src", "data-full"])
+        attribute.setCurrentText(rule.get("attribute", "auto") if isinstance(rule, dict) else "auto")
+        self.rules.setCellWidget(row, 2, attribute)
+        value_type = QComboBox()
+        value_type.addItems(["auto", "text", "url"])
+        value_type.setCurrentText(rule.get("value_type", "auto") if isinstance(rule, dict) else "auto")
+        self.rules.setCellWidget(row, 3, value_type)
+
+    def set_rules(self, rules):
+        self.rules.blockSignals(True)
+        try:
+            self.rules.setRowCount(0)
+            for name, rule in rules.items():
+                self.append_rule(name, rule)
+        finally:
+            self.rules.blockSignals(False)
+        self.sync_fields()
+
+    def sync_fields(self, *_args):
+        if hasattr(self, "visual_inspector"):
+            names = []
+            for row in range(self.rules.rowCount()):
+                item = self.rules.item(row, 0)
+                if item and item.text().strip() and item.text().strip() not in names:
+                    names.append(item.text().strip())
+            self.visual_inspector.set_fields(names)
+
+    def add_field(self):
+        names = {self.rules.item(row, 0).text().strip() for row in range(self.rules.rowCount())}
+        index = 1
+        while f"field_{index}" in names:
+            index += 1
+        self.append_rule(f"field_{index}", {"attribute": "text"})
+        self.sync_fields()
+        self.rules.setCurrentCell(self.rules.rowCount() - 1, 0)
+        self.rules.editItem(self.rules.item(self.rules.rowCount() - 1, 0))
+
+    def delete_fields(self):
+        rows = sorted({index.row() for index in self.rules.selectedIndexes()}, reverse=True)
+        for row in rows:
+            self.rules.removeRow(row)
+        self.sync_fields()
+
+    def apply_preset(self):
+        if self.rules.rowCount() and QMessageBox.question(
+                self, "Replace rules", "Replace the current extraction rules with this preset?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        name = self.preset.currentText()
+        if name == "ImageScraper":
+            rules = {role: "" for role in ROLES}
+        elif name == "Product Catalogue":
+            rules = {key: {"attribute": attr, "value_type": kind}
+                     for key, attr, kind in [
+                         ("product_name", "text", "text"), ("product_url", "href", "url"),
+                         ("price", "text", "text"), ("image_url", "src", "url"),
+                         ("stock", "text", "text"), ("next_page", "href", "url")]}
+        else:
+            rules = {"name": {"attribute": "text"}, "next_page": {"attribute": "href", "value_type": "url"}}
+        self.set_rules(rules)
+
+    def collect_rules(self):
+        rules = {}
+        for row in range(self.rules.rowCount()):
+            name = self.rules.item(row, 0).text().strip()
+            if not name or name in rules:
+                raise ValueError("Field names must be non-empty and unique.")
+            rules[name] = {
+                "selector": self.rules.item(row, 1).text().strip(),
+                "attribute": self.rules.cellWidget(row, 2).currentText().strip() or "auto",
+                "value_type": self.rules.cellWidget(row, 3).currentText(),
+            }
+        return rules
 
     def _build_preview(self):
         page = QWidget()
@@ -176,7 +269,7 @@ class MainWindow(QMainWindow):
     def current_config(self):
         return SiteConfig(name=self.site_name.text().strip(), start_url=validate_url(self.url.text()),
                           fetch_mode=self.mode.currentText(), max_pages=self.pages.value(),
-                          selectors={k: {"selector": edit.text().strip(), "attribute": self.attributes[k].currentText().strip() or "auto"} for k, edit in self.selectors.items() if edit.text().strip()})
+                          selectors=self.collect_rules())
 
     def refresh_sites(self):
         self.site_list.clear()
@@ -192,10 +285,10 @@ class MainWindow(QMainWindow):
         self.url.setText(config.start_url)
         self.mode.setCurrentText(config.fetch_mode)
         self.pages.setValue(config.max_pages)
-        for role, field in self.selectors.items():
-            rule = config.selectors.get(role, "")
-            field.setText(rule.get("selector", "") if isinstance(rule, dict) else rule)
-            self.attributes[role].setCurrentText(rule.get("attribute", "auto") if isinstance(rule, dict) else "auto")
+        rules = config.selectors
+        if set(rules).issubset(ROLES) and not any(isinstance(rule, dict) and "value_type" in rule for rule in rules.values()):
+            rules = {role: rules.get(role, "") for role in ROLES}
+        self.set_rules(rules)
         self.log(f"Loaded {config.name}")
 
     def save_site(self):
@@ -303,9 +396,7 @@ class MainWindow(QMainWindow):
     def use_suggestion(self, row, _column):
         role = self.suggestion_table.item(row, 0).text()
         selector = self.suggestion_table.item(row, 1).text()
-        self.selectors[role].setText(selector)
-        self.attributes[role].setCurrentText("auto")
-        self.log(f"Selected {role}: {selector}")
+        self.assign_visual_selector(role, selector, "auto")
 
     def test_local(self):
         if self.current_page is None:

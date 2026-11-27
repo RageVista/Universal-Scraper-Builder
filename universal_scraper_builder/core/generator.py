@@ -41,6 +41,7 @@ def scrape_page(url, html, selectors):
     for role, rule in selectors.items():
         selector = rule.get("selector", "") if isinstance(rule, dict) else rule
         attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+        value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
         if not selector.strip():
             continue
         results = []
@@ -60,7 +61,7 @@ def scrape_page(url, html, selectors):
             value = (" ".join(value) if isinstance(value, list) else str(value)).strip()
             if not value:
                 continue
-            if role in URL_ROLES:
+            if value_type == "url" or (value_type == "auto" and role in URL_ROLES):
                 value = urljoin(url, value)
                 if urlparse(value).scheme not in ("http", "https"):
                     continue

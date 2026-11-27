@@ -40,7 +40,7 @@ def element_selector(tag: Tag) -> str:
     return tag.name
 
 
-def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto") -> str:
+def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto", value_type: str = "auto") -> str:
     if attribute == "text":
         candidate = tag.get_text(" ", strip=True)
     elif attribute != "auto":
@@ -57,7 +57,7 @@ def _extract_value(tag: Tag, role: str, base_url: str, attribute: str = "auto") 
     value = (" ".join(candidate) if isinstance(candidate, list) else str(candidate)).strip()
     if not value:
         return ""
-    if role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}:
+    if value_type == "url" or (value_type == "auto" and role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}):
         value = urljoin(base_url, value)
         if urlparse(value).scheme not in {"http", "https"}:
             return ""
@@ -68,16 +68,18 @@ def extract(html: str, base_url: str, selectors: dict[str, str | dict[str, str]]
     soup = BeautifulSoup(html, "html.parser")
     values: dict[str, list[str]] = {}
     errors: dict[str, str] = {}
-    for role in ROLES:
+    roles = ROLES if set(selectors).issubset(ROLES) else selectors
+    for role in roles:
         rule = selectors.get(role, "")
         selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
         attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+        value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
         if not selector:
             values[role] = []
             continue
         try:
             matches = soup.select(selector)
-            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url, attribute))))
+            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url, attribute, value_type))))
         except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
             values[role] = []
             errors[role] = str(exc)

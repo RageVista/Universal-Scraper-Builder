@@ -345,8 +345,15 @@ class VisualInspector(QWidget):
         self.count_label.setText("Matches: " + str(result["count"]))
         self.status.setText(result["error"] or f'{result["count"]} matching elements')
 
+    def set_fields(self, fields):
+        previous = self.role.currentText()
+        self.role.clear()
+        self.role.addItems(list(fields))
+        if previous in fields:
+            self.role.setCurrentText(previous)
+
     def assign(self):
         selector = self.selector.text().strip()
-        if selector:
+        if selector and self.role.currentText():
             self.assigned.emit(self.role.currentText(), selector, self.attribute.currentText().strip() or "auto")
             self.status.setText("Selector assigned. Test it in Selector Builder.")
