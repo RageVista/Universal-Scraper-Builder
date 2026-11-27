@@ -24,13 +24,14 @@ from .transformation_dialog import TransformationDialog
 from .validation_dialog import ValidationDialog
 from .field_rules_dialog import FieldRulesDialog
 from .workflow_results import WorkflowResults
+from .navigation_tab import NavigationTab
 
 LOG = logging.getLogger(__name__)
 
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P4")
+        self.setWindowTitle("Universal Scraper Builder — P5")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -101,6 +102,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.workflow_builder, "Workflow Builder")
         self.workflow_results = WorkflowResults(self)
         self.tabs.addTab(self.workflow_results, "Workflow Results")
+        self.navigation = NavigationTab(self)
+        self.tabs.addTab(self.navigation, "Browser Navigation")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
@@ -723,6 +726,10 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "Scraper Builder", msg)
 
     def closeEvent(self, event):
+        if self.navigation.thread is not None:
+            self.navigation.stop()
+            event.ignore()
+            return
         if self.workflow_builder.thread is not None:
             self.workflow_builder.stop()
             event.ignore()
