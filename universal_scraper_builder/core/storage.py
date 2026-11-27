@@ -1,0 +1,48 @@
+"""SQLite site configuration storage; user data kept outside the source tree."""
+from pathlib import Path
+import json
+import sqlite3
+from .models import SiteConfig
+
+class ConfigStore:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS sites (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                start_url TEXT NOT NULL,
+                fetch_mode TEXT NOT NULL,
+                selectors_json TEXT NOT NULL,
+                max_pages INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+
+    def _connect(self):
+        return sqlite3.connect(self.path)
+
+    def save(self, site: SiteConfig) -> int:
+        payload = (site.name.strip(), site.start_url, site.fetch_mode,
+                   json.dumps(site.selectors, sort_keys=True), site.max_pages)
+        if not payload[0]:
+            raise ValueError("Site name is required")
+        with self._connect() as db:
+            db.execute("""INSERT INTO sites(name,start_url,fetch_mode,selectors_json,max_pages)
+                VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+                start_url=excluded.start_url, fetch_mode=excluded.fetch_mode,
+                selectors_json=excluded.selectors_json, max_pages=excluded.max_pages,
+                updated_at=CURRENT_TIMESTAMP""", payload)
+            row = db.execute("SELECT id FROM sites WHERE name=?", (payload[0],)).fetchone()
+            return row[0]
+
+    def list_sites(self) -> list[tuple[int, str]]:
+        with self._connect() as db:
+            return db.execute("SELECT id,name FROM sites ORDER BY name COLLATE NOCASE").fetchall()
+
+    def load(self, site_id: int) -> SiteConfig:
+        with self._connect() as db:
+            row = db.execute("SELECT id,name,start_url,fetch_mode,selectors_json,max_pages FROM sites WHERE id=?", (site_id,)).fetchone()
+        if row is None:
+            raise KeyError(site_id)
+        return SiteConfig(name=row[1], start_url=row[2], fetch_mode=row[3], selectors=json.loads(row[4]), max_pages=row[5], id=row[0])

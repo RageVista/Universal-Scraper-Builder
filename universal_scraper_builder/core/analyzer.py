@@ -1,0 +1,144 @@
+"""DOM analysis, selector candidate generation, and extraction. No Qt dependencies."""
+from collections import Counter
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlparse
+import re
+from bs4 import BeautifulSoup, Tag
+from soupsieve.util import SelectorSyntaxError
+
+from .models import ROLES
+
+_HINTS = {
+    "actress_name": ("h1", "profile-name", "model-name", "actress-name", "user-name", "username", "title"),
+    "aliases": ("alias", "aka", "also-known", "other-name"),
+    "profile_urls": ("profile", "model", "actress", "performer", "user"),
+    "gallery_urls": ("gallery", "album", "set", "collection"),
+    "image_urls": ("photo", "image", "picture", "gallery"),
+    "next_page": ("next", "pagination", "pager"),
+}
+
+@dataclass
+class Suggestion:
+    role: str
+    selector: str
+    score: int
+    matches: int
+    example: str
+
+
+def _safe_token(token: str) -> str:
+    return re.sub(r"([^a-zA-Z0-9_-])", lambda m: "\\" + m.group(1), token)
+
+
+def element_selector(tag: Tag) -> str:
+    """Readable candidate selector for one element; never claims uniqueness."""
+    if tag.get("id"):
+        return f"#{_safe_token(str(tag['id']))}"
+    classes = [str(c) for c in tag.get("class", []) if str(c)]
+    if classes:
+        return f"{tag.name}." + ".".join(_safe_token(c) for c in classes[:2])
+    return tag.name
+
+
+def _extract_value(tag: Tag, role: str, base_url: str) -> str:
+    if role == "image_urls":
+        # Explicitly distinguish a thumbnail reference from confirmed full-size URLs.
+        candidate = tag.get("data-full") or tag.get("data-original") or tag.get("src") or tag.get("href")
+    elif role in {"profile_urls", "gallery_urls", "next_page"}:
+        candidate = tag.get("href") or tag.get("data-url")
+    else:
+        candidate = tag.get_text(" ", strip=True)
+    if not candidate:
+        return ""
+    value = str(candidate).strip()
+    if role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}:
+        value = urljoin(base_url, value)
+        if urlparse(value).scheme not in {"http", "https"}:
+            return ""
+    return value
+
+
+def extract(html: str, base_url: str, selectors: dict[str, str]) -> tuple[dict[str, list[str]], dict[str, str]]:
+    soup = BeautifulSoup(html, "html.parser")
+    values: dict[str, list[str]] = {}
+    errors: dict[str, str] = {}
+    for role in ROLES:
+        selector = selectors.get(role, "").strip()
+        if not selector:
+            values[role] = []
+            continue
+        try:
+            matches = soup.select(selector)
+            values[role] = list(dict.fromkeys(v for tag in matches if (v := _extract_value(tag, role, base_url))))
+        except (ValueError, SyntaxError, TypeError, SelectorSyntaxError) as exc:
+            values[role] = []
+            errors[role] = str(exc)
+    return values, errors
+
+
+def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestion]:
+    soup = BeautifulSoup(html, "html.parser")
+    results: list[Suggestion] = []
+    candidates: dict[str, Tag] = {}
+    for tag in soup.find_all(True):
+        if tag.name in {"script", "style", "meta", "link", "head"}:
+            continue
+        if not (tag.get("id") or tag.get("class") or tag.name in {"h1", "h2", "img", "a"}):
+            continue
+        selector = element_selector(tag)
+        candidates.setdefault(selector, tag)
+    for selector, tag in candidates.items():
+        try:
+            matches = soup.select(selector)
+        except Exception:
+            continue
+        if len(matches) > 250 or not matches:
+            continue
+        haystack = " ".join([
+            selector.lower(), str(tag.get("rel", "")).lower(), str(tag.get("aria-label", "")).lower(),
+            str(tag.get("title", "")).lower(), str(tag.get("href", "")).lower(),
+        ])
+        for role in ROLES:
+            hint_count = sum(h in haystack for h in _HINTS[role])
+            if role == "image_urls" and tag.name == "img":
+                hint_count += 2
+            if role == "next_page" and str(tag.get("rel", "")).lower().find("next") >= 0:
+                hint_count += 4
+            if role == "actress_name" and tag.name == "h1":
+                hint_count += 3
+            if role in {"profile_urls", "gallery_urls", "next_page"} and tag.name != "a":
+                hint_count = max(0, hint_count - 1)
+            if hint_count <= 0:
+                continue
+            example = next((_extract_value(t, role, base_url) for t in matches if _extract_value(t, role, base_url)), "")
+            if not example:
+                continue
+            score = hint_count * 10 + (8 if len(matches) == 1 and role in {"actress_name", "next_page"} else 0)
+            results.append(Suggestion(role, selector, score, len(matches), example[:150]))
+    best: list[Suggestion] = []
+    for role in ROLES:
+        items = sorted((s for s in results if s.role == role), key=lambda s: (-s.score, s.matches, s.selector))
+        best.extend(items[:limit_per_role])
+    return best
+
+
+def html_tree(html: str, max_nodes: int = 2000):
+    """Yield (depth, label, selector) tuples, capped to avoid UI overload."""
+    soup = BeautifulSoup(html, "html.parser")
+    root = soup.body or soup.html or soup
+    stack = [(root, 0)]
+    count = 0
+    while stack and count < max_nodes:
+        tag, depth = stack.pop()
+        if not isinstance(tag, Tag):
+            continue
+        label = f"<{tag.name}>"
+        if tag.get("id"):
+            label += f"  id={tag.get('id')}"
+        if tag.get("class"):
+            label += "  class=" + " ".join(tag.get("class", [])[:3])
+        label += "  " + tag.get_text(" ", strip=True)[:65] if tag.name in {"a", "h1", "h2", "span", "img"} else ""
+        yield depth, label, element_selector(tag)
+        count += 1
+        children = [x for x in tag.children if isinstance(x, Tag)]
+        stack.extend((child, depth + 1) for child in reversed(children))

@@ -1,0 +1,58 @@
+import tempfile
+import unittest
+from pathlib import Path
+from universal_scraper_builder.core.analyzer import extract, suggest, element_selector
+from universal_scraper_builder.core.models import SiteConfig
+from universal_scraper_builder.core.storage import ConfigStore
+from universal_scraper_builder.core.generator import generate_script
+from universal_scraper_builder.core.fetch import validate_url
+
+HTML = '''<html><body><h1 class="profile-name">Jane Doe</h1>
+<span class="alias">JD</span><a class="gallery-link" href="/albums/5">Gallery</a>
+<img class="photo" src="/thumb.jpg" data-full="/full.jpg">
+<a rel="next" href="?page=2">Next</a></body></html>'''
+
+class CoreTests(unittest.TestCase):
+    def test_extraction(self):
+        data, errors = extract(HTML, 'https://example.org/profile', {
+            'actress_name': 'h1.profile-name', 'aliases': '.alias',
+            'gallery_urls': 'a.gallery-link', 'image_urls': 'img.photo',
+            'next_page': 'a[rel="next"]'})
+        self.assertFalse(errors)
+        self.assertEqual(data['actress_name'], ['Jane Doe'])
+        self.assertEqual(data['gallery_urls'], ['https://example.org/albums/5'])
+        self.assertEqual(data['image_urls'], ['https://example.org/full.jpg'])
+        self.assertEqual(data['next_page'], ['https://example.org/profile?page=2'])
+
+    def test_suggestions(self):
+        rows = suggest(HTML, 'https://example.org/')
+        self.assertTrue(any(s.role == 'actress_name' and s.selector == 'h1.profile-name' for s in rows))
+        self.assertTrue(any(s.role == 'next_page' for s in rows))
+
+    def test_selector_error(self):
+        data, errors = extract(HTML, 'https://example.org', {'aliases': 'div['})
+        self.assertIn('aliases', errors)
+
+    def test_storage_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = ConfigStore(Path(tmp) / 'config.sqlite3')
+            id_ = db.save(SiteConfig(name='Demo', start_url='https://example.org', selectors={'aliases': '.alias'}))
+            self.assertEqual(db.load(id_).selectors['aliases'], '.alias')
+            db.save(SiteConfig(name='Demo', start_url='https://example.org/new'))
+            self.assertEqual(len(db.list_sites()), 1)
+            self.assertEqual(db.load(id_).start_url, 'https://example.org/new')
+
+    def test_generated_script_compiles(self):
+        source = generate_script(SiteConfig(name='Demo', start_url='https://example.org', selectors={'aliases': '.alias'}))
+        compile(source, 'exported.py', 'exec')
+        namespace = {'__name__': 'export_test'}
+        exec(source, namespace)
+        self.assertEqual(namespace['CONFIG']['selectors'], {'aliases': '.alias'})
+        self.assertIn('No image downloads', source.replace('no image downloads', 'No image downloads'))
+
+    def test_url_validation(self):
+        with self.assertRaises(ValueError):
+            validate_url('file:///etc/passwd')
+
+if __name__ == '__main__':
+    unittest.main()

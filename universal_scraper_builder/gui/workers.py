@@ -1,0 +1,60 @@
+"""Cancelable Qt background tasks; never mutate widgets in worker thread."""
+from threading import Event
+from PySide6.QtCore import QObject, QThread, Signal, Slot
+from universal_scraper_builder.core.fetch import fetch
+from universal_scraper_builder.core.analyzer import extract
+
+class Worker(QObject):
+    progress = Signal(str)
+    page_ready = Signal(object)
+    preview_ready = Signal(object)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(self, task: str, url: str, mode: str, selectors=None, max_pages: int = 1):
+        super().__init__()
+        self.task = task
+        self.url = url
+        self.mode = mode
+        self.selectors = selectors or {}
+        self.max_pages = max_pages
+        self._stop = Event()
+
+    def cancel(self):
+        self._stop.set()
+
+    @Slot()
+    def run(self):
+        try:
+            if self.task == "load":
+                self.progress.emit(f"Loading {self.url}")
+                page = fetch(self.url, self.mode, cancel=self._stop)
+                if not self._stop.is_set():
+                    self.page_ready.emit(page)
+            elif self.task == "preview":
+                url = self.url
+                seen = set()
+                results = []
+                for index in range(self.max_pages):
+                    if self._stop.is_set() or url in seen:
+                        break
+                    seen.add(url)
+                    self.progress.emit(f"Page {index + 1}/{self.max_pages}: {url}")
+                    page = fetch(url, self.mode, cancel=self._stop)
+                    if self._stop.is_set():
+                        break
+                    values, errors = extract(page.html, page.url, self.selectors)
+                    results.append({"url": page.url, "data": values, "errors": errors})
+                    self.preview_ready.emit(results.copy())
+                    following = values.get("next_page", [])
+                    if not following:
+                        break
+                    url = following[0]
+            else:
+                raise ValueError(f"Unknown task {self.task}")
+        except InterruptedError:
+            self.progress.emit("Stopped")
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()
