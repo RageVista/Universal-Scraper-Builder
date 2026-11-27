@@ -37,25 +37,73 @@ INSTALL = r"""
             return {count:matches.length, error:''};
         } catch (e) { return {count:0, error:String(e)}; }
     };
+    const simple = el => el.localName + Array.from(el.classList).slice(0,3)
+        .map(c => '.' + CSS.escape(c)).join('');
+    const unique = el => {
+        const parts = [];
+        for (let node = el; node; node = node.parentElement) {
+            if (node.id) {
+                const id = '#' + CSS.escape(node.id);
+                if (document.querySelectorAll(id).length === 1) {
+                    parts.unshift(id);
+                    break;
+                }
+            }
+            let part = simple(node);
+            if (node.parentElement) {
+                const siblings = Array.from(node.parentElement.children);
+                part += ':nth-child(' + (siblings.indexOf(node)+1) + ')';
+            }
+            parts.unshift(part);
+        }
+        return parts.join(' > ');
+    };
+    state.mode = 'repeating';
+    state.current = null;
+    state.serial = 0;
+    state.inspect = el => {
+        if (!el || !el.isConnected) return;
+        clear();
+        state.current = el;
+        const parent = el.parentElement;
+        const repeating = el.classList.length || !parent ? simple(el) :
+            simple(parent) + ' > ' + simple(el);
+        let scoped = repeating;
+        let anchor = parent;
+        while (anchor && !anchor.classList.length && !anchor.id)
+            anchor = anchor.parentElement;
+        if (anchor && anchor !== document.body && anchor !== document.documentElement) {
+            const parts = [];
+            for (let node = el; node && node !== anchor; node = node.parentElement)
+                parts.unshift(simple(node));
+            scoped = (anchor.id ? '#' + CSS.escape(anchor.id) : simple(anchor)) +
+                ' > ' + parts.join(' > ');
+        }
+        const options = {repeating, scoped, unique:unique(el)};
+        const selector = options[state.mode] || repeating;
+        const attributes = Object.fromEntries(Array.from(el.attributes).map(a => [a.name,a.value]));
+        const hierarchy = [];
+        for (let node = el; node; node = node.parentElement) hierarchy.unshift(simple(node));
+        const result = state.select(selector);
+        state.result = JSON.stringify({serial:++state.serial, tag:el.localName, selector, attributes,
+            hierarchy:hierarchy.join(' > '), text:(el.innerText || el.textContent || '').trim().slice(0,4000),
+            count:result.count});
+    };
+    state.move = direction => {
+        const el = state.current;
+        if (!el || !el.isConnected) return;
+        const next = {parent:el.parentElement, child:el.firstElementChild,
+            previous:el.previousElementSibling, next:el.nextElementSibling}[direction];
+        if (next) {
+            state.inspect(next);
+            next.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+    };
     document.addEventListener('click', event => {
-        if (!state.active) return;
-        const el = event.target;
-        if (!(el instanceof Element)) return;
+        if (!state.active || !(event.target instanceof Element)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        const tag = el.localName;
-        const classes = Array.from(el.classList).slice(0, 3);
-        let selector = tag + classes.map(c => '.' + CSS.escape(c)).join('');
-        if (!classes.length && el.parentElement) {
-            const parent = el.parentElement;
-            const pc = Array.from(parent.classList).slice(0, 2);
-            selector = parent.localName + pc.map(c => '.' + CSS.escape(c)).join('') + ' > ' + tag;
-        }
-        const attributes = Object.fromEntries(Array.from(el.attributes).map(a => [a.name,a.value]));
-        const result = state.select(selector);
-        state.result = JSON.stringify({tag, selector, attributes,
-            text:(el.innerText || el.textContent || '').trim().slice(0, 4000),
-            count:result.count});
+        state.inspect(event.target);
     }, true);
 })();
 """
@@ -86,10 +134,22 @@ class VisualInspector(QWidget):
         stop = QPushButton("Stop Browser")
         stop.clicked.connect(self.stop)
         toolbar.addWidget(stop)
+        for label, callback in [("Back", lambda: self.browser.back()), ("Forward", lambda: self.browser.forward()), ("Refresh", lambda: self.browser.reload())]:
+            button = QPushButton(label)
+            button.clicked.connect(callback)
+            toolbar.addWidget(button)
         toolbar.addStretch()
+        self.address = QLineEdit()
+        self.address.setPlaceholderText("Browser address")
+        self.address.returnPressed.connect(self.go)
+        toolbar.addWidget(self.address, 2)
+        go = QPushButton("Go")
+        go.clicked.connect(self.go)
+        toolbar.addWidget(go)
         layout.addLayout(toolbar)
         split = QSplitter()
         self.browser = QWebEngineView()
+        self.browser.urlChanged.connect(lambda url: self.address.setText(url.toString()))
         self.browser.loadStarted.connect(self.started)
         self.browser.loadFinished.connect(self.loaded)
         split.addWidget(self.browser)
@@ -98,6 +158,21 @@ class VisualInspector(QWidget):
         self.status = QLabel("Load a website, enable inspection, then click an element.")
         self.status.setWordWrap(True)
         form.addWidget(self.status)
+        navigation = QHBoxLayout()
+        for label, direction in [("Parent", "parent"), ("Child", "child"), ("Previous", "previous"), ("Next", "next")]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, d=direction: self.move_element(d))
+            navigation.addWidget(button)
+        form.addLayout(navigation)
+        self.hierarchy = QLabel("Hierarchy: —")
+        self.hierarchy.setWordWrap(True)
+        form.addWidget(self.hierarchy)
+        self.selector_mode = QComboBox()
+        self.selector_mode.addItem("Repeating elements", "repeating")
+        self.selector_mode.addItem("Container-specific", "scoped")
+        self.selector_mode.addItem("Unique element", "unique")
+        self.selector_mode.currentIndexChanged.connect(self.change_mode)
+        form.addWidget(self.selector_mode)
         form.addWidget(QLabel("CSS selector (editable)"))
         self.selector = QLineEdit()
         form.addWidget(self.selector)
@@ -155,6 +230,20 @@ class VisualInspector(QWidget):
             return
         self.browser.setUrl(QUrl(url))
 
+    def go(self):
+        try:
+            self.browser.setUrl(QUrl(validate_url(self.address.text())))
+        except ValueError as exc:
+            self.status.setText(str(exc))
+
+    def move_element(self, direction):
+        if self.active:
+            self.js("window.__usbInspector && window.__usbInspector.move(" + json.dumps(direction) + ")")
+
+    def change_mode(self, *_args):
+        mode = self.selector_mode.currentData()
+        self.js("if(window.__usbInspector){window.__usbInspector.mode=" + json.dumps(mode) + ";if(window.__usbInspector.active)window.__usbInspector.inspect(window.__usbInspector.current);}")
+
     def started(self):
         self.generation += 1
         self.timer.stop()
@@ -167,6 +256,7 @@ class VisualInspector(QWidget):
         self.attribute.clear()
         self.attribute.addItems(["auto", "text"])
         self.value.clear()
+        self.hierarchy.setText("Hierarchy: —")
         self.tag_label.setText("HTML tag: —")
         self.count_label.setText("Matches: —")
         self.last_result = None
@@ -178,6 +268,7 @@ class VisualInspector(QWidget):
             self.message.emit("Visual inspector: website loading failed or stopped")
             return
         self.js(INSTALL)
+        self.change_mode()
         self.inspect_button.setEnabled(True)
         self.status.setText("Website loaded. Enable Inspect Elements.")
         self.message.emit("Visual inspector: loaded " + self.browser.url().toString())
@@ -216,7 +307,9 @@ class VisualInspector(QWidget):
             return
         self.last_result = raw
         self.selector.setText(result["selector"])
+        previous_attribute = self.attribute.currentText() if self.selected_data.get("hierarchy") == result.get("hierarchy") else "auto"
         self.selected_data = result
+        self.hierarchy.setText(result.get("hierarchy", ""))
         self.tag_label.setText("HTML tag: " + result["tag"])
         self.count_label.setText("Matches: " + str(result["count"]))
         rows = [("text", result["text"])] + list(result["attributes"].items())
@@ -226,7 +319,7 @@ class VisualInspector(QWidget):
         for i, (name, value) in enumerate(rows):
             self.details.setItem(i, 0, QTableWidgetItem(name))
             self.details.setItem(i, 1, QTableWidgetItem(value))
-        self.attribute.setCurrentText("auto")
+        self.attribute.setCurrentText(previous_attribute if self.attribute.findText(previous_attribute) >= 0 else "auto")
         self.update_value()
         self.status.setText(f'{result["count"]} matching elements')
 
