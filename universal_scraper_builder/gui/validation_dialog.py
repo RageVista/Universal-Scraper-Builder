@@ -15,7 +15,7 @@ class ValidationDialog(QDialog):
         self.items = QListWidget()
         layout.addWidget(self.items)
         self.op = QComboBox()
-        self.op.addItems(VALIDATION_OPERATIONS.keys())
+        self.op.addItems(list(VALIDATION_OPERATIONS))
         layout.addWidget(self.op)
         self.a_label = QLabel()
         self.a = QPlainTextEdit()
@@ -67,7 +67,14 @@ class ValidationDialog(QDialog):
     def refresh(self):
         self.items.clear()
         for rule in self.rules:
-            self.items.addItem(rule["op"] + " " + repr(rule.get("a","")) + " " + repr(rule.get("b","")))
+            op = rule["op"]
+            labels = VALIDATION_OPERATIONS[op]
+            if op == "allowed_values":
+                values = [line.strip() for line in rule.get("a", "").splitlines() if line.strip()]
+                label = f"Allowed values ({len(values)}): " + ", ".join(values)
+            else:
+                label = op.replace("_", " ").capitalize() + "".join(f" | {name}: {rule.get(key, '')!r}" for name, key in zip(labels, ("a", "b")))
+            self.items.addItem(label)
         self.preview()
 
     def select(self,row):
@@ -85,6 +92,9 @@ class ValidationDialog(QDialog):
             QMessageBox.warning(self,"Invalid validation",str(exc))
             return
         row=self.items.currentRow()
+        if rule["op"] == "allowed_values" and any(existing["op"] == "allowed_values" for i, existing in enumerate(self.rules) if not update or i != row):
+            QMessageBox.information(self, "Allowed values", "Use one allowed-values rule per field. Select the existing rule and update it with all allowed values, one per line.")
+            return
         if update:
             if row<0:
                 return

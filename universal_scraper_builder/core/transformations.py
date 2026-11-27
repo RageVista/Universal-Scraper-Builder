@@ -274,7 +274,7 @@ def validate_field_rules(rules):
                 re.compile(a)
             except re.error as exc:
                 raise ValueError(str(exc)) from exc
-        if op == "allowed_values" and not a.splitlines():
+        if op == "allowed_values" and not any(line.strip() for line in a.splitlines()):
             raise ValueError("Enter at least one allowed value")
 
 def validate_extracted_values(values, rules):
@@ -306,7 +306,7 @@ def validate_extracted_values(values, rules):
                 elif op == "regex_match":
                     ok = re.fullmatch(a, value) is not None
                 elif op == "allowed_values":
-                    ok = value in a.splitlines()
+                    ok = value in [line.strip() for line in a.splitlines() if line.strip()]
                 else:
                     ok = True
             except (ValueError, TypeError):

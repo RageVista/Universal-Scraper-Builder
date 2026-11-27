@@ -108,7 +108,13 @@ class TransformationDialog(QDialog):
     def refresh(self, row=-1):
         self.items.clear()
         for step in self.steps:
-            self.items.addItem(step["op"] + " " + repr(step.get("a","")) + " " + repr(step.get("b","")))
+            op = step["op"]
+            label = op.replace("_", " ").capitalize()
+            if op == "custom_python":
+                label += " | transform(value)"
+            else:
+                label += "".join(f" | {name}: {step.get(key, '')!r}" for name, key in zip(OPERATIONS[op], ("a", "b")))
+            self.items.addItem(label)
         self.items.setCurrentRow(row)
         self.preview()
 

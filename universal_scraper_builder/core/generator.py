@@ -63,10 +63,10 @@ def run(url, max_pages, mode):
             break
         visited.add(url)
         final_url, html = get_html(url, mode)
-        data = scrape_page(final_url, html, CONFIG["selectors"])
-        result = {"url": final_url, "data": data}
-        if CONFIG.get("record_container"):
-            result["records"], result["errors"] = extract_records(html, final_url, CONFIG["selectors"], CONFIG["record_container"])
+        result = page_result(html, final_url, CONFIG["selectors"], CONFIG.get("record_container", ""))
+        data = result["data"]
+        result["data"] = {key: data[key] for key, rule in CONFIG["selectors"].items()
+                          if _selector_candidates(rule) or (isinstance(rule, dict) and rule.get("validations"))}
         pages.append(result)
         following = data.get("next_page", [])
         if not following:
