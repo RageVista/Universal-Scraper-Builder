@@ -20,6 +20,17 @@ from bs4 import BeautifulSoup
 CONFIG = json.loads(''' + repr(config_json) + ''')
 URL_ROLES = {"profile_urls", "gallery_urls", "image_urls", "next_page"}
 
+def decode_html(response):
+    """Honor explicit HTTP charset, then HTML declaration, then UTF-8."""
+    from bs4 import UnicodeDammit
+    import re
+    header = response.headers.get("Content-Type", "")
+    match = re.search(r'charset\\s*=\\s*["\\']?([\\w.-]+)', header, re.I)
+    declared = [match.group(1)] if match else []
+    return UnicodeDammit(response.content, known_definite_encodings=declared,
+                         user_encodings=["utf-8"], is_html=True).unicode_markup or ""
+
+
 def get_html(url, mode):
     if mode == "selenium":
         from selenium import webdriver
@@ -33,7 +44,7 @@ def get_html(url, mode):
             driver.quit()
     response = requests.get(url, timeout=25, headers={"User-Agent": "Mozilla/5.0"})
     response.raise_for_status()
-    return response.url, response.text
+    return response.url, decode_html(response)
 
 def scrape_page(url, html, selectors):
     soup = BeautifulSoup(html, "html.parser")

@@ -550,6 +550,10 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "Scraper Builder", msg)
 
     def closeEvent(self, event):
+        if self.workflow_builder.thread is not None:
+            self.workflow_builder.stop()
+            event.ignore()
+            return
         if self.thread is not None:
             self.stop()
             QMessageBox.information(self, "Task running", "A background task is still finishing. Close the app after it stops.")

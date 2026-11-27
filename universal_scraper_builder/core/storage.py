@@ -19,6 +19,7 @@ class ConfigStore:
                 max_pages INTEGER NOT NULL DEFAULT 1,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("CREATE TABLE IF NOT EXISTS workflows (name TEXT PRIMARY KEY, stages_json TEXT NOT NULL)")
             columns = {row[1] for row in db.execute("PRAGMA table_info(sites)")}
             if "record_container" not in columns:
                 db.execute("ALTER TABLE sites ADD COLUMN record_container TEXT NOT NULL DEFAULT ''")
@@ -58,3 +59,27 @@ class ConfigStore:
         if row is None:
             raise KeyError(site_id)
         return SiteConfig(name=row[1], start_url=row[2], fetch_mode=row[3], selectors=json.loads(row[4]), max_pages=row[5], id=row[0], record_container=row[6], preset=resolve_preset(row[7], json.loads(row[4])))
+
+    def save_workflow(self, name, stages):
+        from dataclasses import asdict
+        if not name.strip():
+            raise ValueError("Workflow name is required")
+        with self._connect() as db:
+            db.execute("INSERT INTO workflows VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET stages_json=excluded.stages_json",
+                       (name.strip(), json.dumps([asdict(stage) for stage in stages], ensure_ascii=False)))
+
+    def list_workflows(self):
+        with self._connect() as db:
+            return [row[0] for row in db.execute("SELECT name FROM workflows ORDER BY name COLLATE NOCASE")]
+
+    def load_workflow(self, name):
+        from .workflow import Stage
+        with self._connect() as db:
+            row = db.execute("SELECT stages_json FROM workflows WHERE name=?", (name,)).fetchone()
+        if row is None:
+            raise KeyError(name)
+        stages = []
+        for item in json.loads(row[0]):
+            item["config"] = SiteConfig(**item["config"])
+            stages.append(Stage(**item))
+        return stages

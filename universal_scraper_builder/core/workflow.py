@@ -47,3 +47,78 @@ def validate_stages(stages):
     if not any(s.enabled for s in stages):
         errors.append("Enable at least one stage.")
     return errors
+
+def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None):
+    """Sequential bounded execution. Keep source record identity on every job."""
+    from .fetch import fetch, validate_url
+    from .analyzer import page_result
+    fetcher = fetcher or fetch
+    errors = validate_stages(stages)
+    if errors:
+        raise ValueError("; ".join(errors))
+    outputs = {}
+    report = {"status": "completed", "stages": []}
+    for stage in stages:
+        if cancel.is_set():
+            break
+        if not stage.enabled:
+            continue
+        jobs = []
+        if not stage.source_stage:
+            jobs.append((stage.config.start_url, None))
+        else:
+            for item in outputs.get(stage.source_stage, []):
+                for value in item["data"].get(stage.source_field, []):
+                    try:
+                        url = validate_url(value)
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    jobs.append((url, item["id"]))
+        # Deduplicate identical URL within the same parent, not across parents.
+        jobs = list(dict.fromkeys(jobs))[:stage.max_inputs]
+        out = []
+        outputs[stage.id] = out
+        entry = {"id": stage.id, "name": stage.name, "inputs": len(jobs),
+                 "processed": 0, "pages": [], "records": out, "errors": []}
+        report["stages"].append(entry)
+        progress(f"{stage.name}: {len(jobs)} input URL(s)")
+        for index, (start, parent_id) in enumerate(jobs):
+            if cancel.is_set():
+                break
+            url, seen = start, set()
+            for page_index in range(stage.config.max_pages):
+                if cancel.is_set() or url in seen:
+                    break
+                seen.add(url)
+                progress(f"{stage.name}: input {index+1}/{len(jobs)}, page {page_index+1}: {url}")
+                try:
+                    page = fetcher(url, stage.config.fetch_mode, cancel=cancel)
+                    if cancel.is_set():
+                        break
+                    result = page_result(page.html, page.url, stage.config.selectors, stage.config.record_container)
+                    entry["pages"].append({"url": page.url, "parent_id": parent_id, "errors": result["errors"]})
+                    for key, message in result["errors"].items():
+                        entry["errors"].append({"url": page.url, "field": key, "message": message})
+                    records = result.get("records", [{k:v for k,v in result["data"].items() if k != "next_page"}])
+                    for data in records:
+                        out.append({"id": f"{stage.id}:{len(out)+1}", "parent_id": parent_id,
+                                    "url": page.url, "data": data})
+                    following = result["data"].get("next_page", [])
+                    if not following:
+                        break
+                    url = validate_url(following[0])
+                except InterruptedError:
+                    cancel.set()
+                    break
+                except Exception as exc:
+                    entry["errors"].append({"url": url, "message": str(exc)})
+                    progress(f"{stage.name}: {type(exc).__name__}: {exc}")
+                    break
+            if not cancel.is_set():
+                entry["processed"] += 1
+        progress(f"{stage.name}: {len(out)} records, {len(entry['errors'])} errors")
+    if cancel.is_set():
+        report["status"] = "stopped"
+    elif any(stage["errors"] for stage in report["stages"]):
+        report["status"] = "completed with errors"
+    return report

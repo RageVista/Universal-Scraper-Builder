@@ -19,6 +19,17 @@ def validate_url(url: str) -> str:
     return url
 
 
+def decode_html(response):
+    """Honor explicit HTTP charset, then HTML declaration, then UTF-8."""
+    from bs4 import UnicodeDammit
+    import re
+    header = response.headers.get("Content-Type", "")
+    match = re.search(r'charset\s*=\s*["\']?([\w.-]+)', header, re.I)
+    declared = [match.group(1)] if match else []
+    return UnicodeDammit(response.content, known_definite_encodings=declared,
+                         user_encodings=["utf-8"], is_html=True).unicode_markup or ""
+
+
 def fetch(url: str, mode: str = "requests", timeout: int = 25, cancel=None) -> FetchedPage:
     url = validate_url(url)
     if cancel is not None and cancel.is_set():
@@ -28,7 +39,7 @@ def fetch(url: str, mode: str = "requests", timeout: int = 25, cancel=None) -> F
             session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; UniversalScraperBuilder/0.1)"})
             response = session.get(url, timeout=timeout)
             response.raise_for_status()
-            result = FetchedPage(response.url, response.text, response.status_code, mode)
+            result = FetchedPage(response.url, decode_html(response), response.status_code, mode)
     elif mode == "selenium":
         try:
             from selenium import webdriver

@@ -1,13 +1,36 @@
 """Workflow configuration UI. Execution is deliberately deferred to the next increment."""
 from copy import deepcopy
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot
+from threading import Event
+import json
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QDialog,
     QFormLayout, QLineEdit, QComboBox, QSpinBox, QCheckBox, QDialogButtonBox,
-    QMessageBox, QPlainTextEdit)
-from universal_scraper_builder.core.workflow import snapshot, validate_stages
+    QMessageBox, QPlainTextEdit, QFileDialog)
+from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow
 from universal_scraper_builder.core.models import SiteConfig, resolve_preset
 from universal_scraper_builder.core.fetch import validate_url
+
+class WorkflowWorker(QObject):
+    progress = Signal(str)
+    result = Signal(object)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(self, stages):
+        super().__init__()
+        self.stages = deepcopy(stages)
+        self.cancel = Event()
+
+    @Slot()
+    def run(self):
+        try:
+            self.result.emit(run_workflow(self.stages, self.cancel, self.progress.emit))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+        finally:
+            self.finished.emit()
+
 
 class WorkflowBuilder(QWidget):
     def __init__(self, main):
@@ -15,8 +38,23 @@ class WorkflowBuilder(QWidget):
         self.main = main
         self.stages = []
         self.editing_id = None
+        self.thread = None
+        self.worker = None
+        self.report = None
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Build ordered stages using the existing Selector Builder. Each stage keeps its own rules."))
+        saved = QHBoxLayout()
+        self.workflow_name = QLineEdit("Books Workflow")
+        self.saved = QComboBox()
+        saved.addWidget(QLabel("Workflow:"))
+        saved.addWidget(self.workflow_name, 1)
+        saved.addWidget(self.saved, 1)
+        for label, action in [("Save Workflow", self.save_workflow), ("Load Workflow", self.load_workflow)]:
+            button = QPushButton(label)
+            button.clicked.connect(action)
+            saved.addWidget(button)
+        layout.addLayout(saved)
+        self.refresh_saved()
         bar = QHBoxLayout()
         for name, action in [("Add Current as Stage", self.add_current), ("Configure Stage", self.configure),
                              ("Edit Rules in Builder", self.edit_rules), ("Update Stage Rules", self.update_rules),
@@ -37,12 +75,27 @@ class WorkflowBuilder(QWidget):
         self.info = QPlainTextEdit()
         self.info.setReadOnly(True)
         layout.addWidget(self.info, 1)
-        self.status = QLabel("Stages are held in memory in this initial build. Save/load and execution are not yet implemented.")
+        self.status = QLabel("Save your workflow before closing the application.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         check = QPushButton("Validate Workflow")
         check.clicked.connect(self.validate)
         layout.addWidget(check)
+        controls = QHBoxLayout()
+        self.run_button = QPushButton("Run Full Workflow")
+        self.run_button.clicked.connect(self.run)
+        self.stop_button = QPushButton("Stop Workflow")
+        self.stop_button.setEnabled(False)
+        self.stop_button.clicked.connect(self.stop)
+        export = QPushButton("Export Workflow Results JSON")
+        export.clicked.connect(self.export_report)
+        for button in (self.run_button, self.stop_button, export):
+            controls.addWidget(button)
+        layout.addLayout(controls)
+        self.activity = QPlainTextEdit()
+        self.activity.setReadOnly(True)
+        self.activity.setMaximumBlockCount(2000)
+        layout.addWidget(self.activity, 1)
 
     def selected(self):
         row = self.table.currentRow()
@@ -204,4 +257,98 @@ class WorkflowBuilder(QWidget):
 
     def validate(self):
         errors = validate_stages(self.stages)
-        self.status.setText("\n".join(errors) if errors else "Workflow configuration valid. Execution will be added in the next build.")
+        self.status.setText("\n".join(errors) if errors else "Workflow configuration valid. Ready to run.")
+
+    def refresh_saved(self):
+        self.saved.clear()
+        self.saved.addItems(self.main.store.list_workflows())
+
+    def save_workflow(self):
+        if self.editing_id:
+            QMessageBox.warning(self, "Workflow", "Update Stage Rules before saving.")
+            return
+        try:
+            name = self.workflow_name.text().strip()
+            self.main.store.save_workflow(name, self.stages)
+            self.refresh_saved()
+            self.saved.setCurrentText(name)
+            self.status.setText("Saved workflow: " + name)
+        except Exception as exc:
+            QMessageBox.warning(self, "Workflow", str(exc))
+
+    def load_workflow(self):
+        if self.thread is not None or not self.saved.currentText():
+            return
+        if self.stages and QMessageBox.question(self, "Load workflow", "Replace current stages?") != QMessageBox.Yes:
+            return
+        try:
+            self.stages = self.main.store.load_workflow(self.saved.currentText())
+            self.workflow_name.setText(self.saved.currentText())
+            self.editing_id = None
+            self.refresh()
+            self.status.setText("Workflow loaded.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Workflow", str(exc))
+
+    def run(self):
+        if self.thread is not None or self.main.thread is not None:
+            return
+        if self.editing_id:
+            self.status.setText("Update Stage Rules before running.")
+            return
+        errors = validate_stages(self.stages)
+        if errors:
+            self.status.setText("\n".join(errors))
+            return
+        self.report = None
+        self.activity.clear()
+        self.thread = QThread(self)
+        self.worker = WorkflowWorker(self.stages)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self.activity.appendPlainText)
+        self.worker.result.connect(self.show_report)
+        self.worker.failed.connect(self.status.setText)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self.finish_run)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.run_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        self.main.start_btn.setEnabled(False)
+        self.status.setText("Running workflow...")
+        self.thread.start()
+
+    def stop(self):
+        if self.worker and self.thread and self.thread.isRunning():
+            self.worker.cancel.set()
+            self.stop_button.setEnabled(False)
+            self.status.setText("Stopping after current request...")
+
+    @Slot(object)
+    def show_report(self, report):
+        self.report = report
+        self.status.setText("Workflow " + report["status"])
+        for stage in report["stages"]:
+            self.activity.appendPlainText(f"{stage['name']}: {stage['processed']}/{stage['inputs']} inputs, {len(stage['records'])} records, {len(stage['errors'])} errors")
+
+    @Slot()
+    def finish_run(self):
+        self.worker = None
+        self.thread = None
+        self.run_button.setEnabled(True)
+        self.stop_button.setEnabled(False)
+        self.main.start_btn.setEnabled(True)
+
+    def export_report(self):
+        if self.report is None:
+            self.status.setText("Run a workflow first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export workflow results", "workflow_results.json", "JSON (*.json)")
+        if path:
+            try:
+                from pathlib import Path
+                Path(path).write_text(json.dumps(self.report, indent=2, ensure_ascii=False), encoding="utf-8")
+                self.activity.appendPlainText("Exported " + path)
+            except OSError as exc:
+                self.status.setText(str(exc))
