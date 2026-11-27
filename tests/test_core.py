@@ -144,6 +144,38 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(rows[0], ["Page URL", "name", "stock"])
             self.assertEqual(rows[2][1:], ["'=1+1", "In stock"])
 
+    def test_preset_restore_and_legacy_migration(self):
+        from universal_scraper_builder.core.models import resolve_preset
+        rules = {"product_name": "h3", "product_url": "a", "price": ".price", "book_rating": ".rating"}
+        self.assertEqual(resolve_preset("", rules), "Product Catalogue")
+        self.assertEqual(resolve_preset("Custom Website", rules), "Custom Website")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.sqlite3"
+            connection = sqlite3.connect(path)
+            try:
+                connection.execute("CREATE TABLE sites (id INTEGER PRIMARY KEY, name TEXT UNIQUE, start_url TEXT, fetch_mode TEXT, selectors_json TEXT, max_pages INTEGER DEFAULT 1, updated_at TEXT)")
+                import json
+                connection.execute("INSERT INTO sites VALUES (1, 'Old', 'https://example.org', 'requests', ?, 1, NULL)", (json.dumps(rules),))
+                connection.commit()
+            finally:
+                connection.close()
+            store = ConfigStore(path)
+            self.assertEqual(store.load(1).preset, "Product Catalogue")
+            site = store.load(1)
+            site.preset = "Custom Website"
+            store.save(site)
+            self.assertEqual(store.load(1).preset, "Custom Website")
+            self.assertEqual(store.load(1).selectors, rules)
+
+    def test_precise_price_and_pagination_ranking(self):
+        html = '<article><h3><a href="/catalogue/book">Book</a></h3><div class="product_price"><p class="price_color">£51.77</p><p>In stock</p><button>Add to basket</button></div></article><li class="next"><a href="/catalogue/page-2.html">Next</a></li>'
+        rules = {"price": {"attribute": "text"}, "product_url": {"attribute": "href", "value_type": "url"}, "next_page": {"attribute": "href", "value_type": "url"}}
+        rows = suggest(html, "https://example.org", rules=rules)
+        prices = [s for s in rows if s.role == "price"]
+        self.assertEqual(prices[0].selector, "p.price_color")
+        self.assertFalse(any("page-2.html" in s.example for s in rows if s.role == "product_url"))
+        self.assertTrue(any("page-2.html" in s.example for s in rows if s.role == "next_page"))
+
     def test_url_validation(self):
         with self.assertRaises(ValueError):
             validate_url('file:///etc/passwd')

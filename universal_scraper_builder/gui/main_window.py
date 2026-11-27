@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QSplitter, QTreeWidget, QTreeWidgetItem, QTableWidget, QTableWidgetItem,
     QHeaderView, QSpinBox, QMessageBox, QFileDialog, QGroupBox, QInputDialog, QAbstractItemView, QApplication, QMenu,
 )
-from universal_scraper_builder.core.models import ROLES, SiteConfig
+from universal_scraper_builder.core.models import ROLES, SiteConfig, resolve_preset
 from universal_scraper_builder.core.analyzer import suggest, extract, html_tree, page_result, suggest_containers
 from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.generator import export_script
@@ -29,6 +29,7 @@ class MainWindow(QMainWindow):
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
+        self.active_preset = "ImageScraper"
         self.last_results = []
         self.thread = None
         self.worker = None
@@ -251,8 +252,10 @@ class MainWindow(QMainWindow):
         if self.rules.rowCount() and QMessageBox.question(
                 self, "Replace rules", "Replace the current extraction rules with this preset?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.preset.setCurrentText(self.active_preset)
             return
         name = self.preset.currentText()
+        self.active_preset = name
         if name == "ImageScraper":
             rules = {role: "" for role in ROLES}
         elif name == "Product Catalogue":
@@ -324,7 +327,7 @@ class MainWindow(QMainWindow):
     def current_config(self):
         return SiteConfig(name=self.site_name.text().strip(), start_url=validate_url(self.url.text()),
                           fetch_mode=self.mode.currentText(), max_pages=self.pages.value(),
-                          selectors=self.collect_rules(), record_container=self.container.text().strip())
+                          selectors=self.collect_rules(), record_container=self.container.text().strip(), preset=self.active_preset)
 
     def refresh_sites(self):
         self.site_list.clear()
@@ -343,8 +346,15 @@ class MainWindow(QMainWindow):
         rules = config.selectors
         if set(rules).issubset(ROLES) and not any(isinstance(rule, dict) and "value_type" in rule for rule in rules.values()):
             rules = {role: rules.get(role, "") for role in ROLES}
+        self.active_preset = resolve_preset(config.preset, rules)
+        self.preset.setCurrentText(self.active_preset)
         self.set_rules(rules)
         self.container.setText(config.record_container)
+        self.current_page = None
+        self.dom.clear()
+        self.html_source.clear()
+        self.suggestion_table.setRowCount(0)
+        self.container_status.setText("Analyse URL to test the loaded configuration.")
         self.log(f"Loaded {config.name}")
 
     def save_site(self):

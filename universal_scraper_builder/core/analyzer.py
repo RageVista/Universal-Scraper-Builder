@@ -160,6 +160,16 @@ def suggest(html: str, base_url: str, limit_per_role: int = 8, rules=None) -> li
             selector.lower(), str(tag.get("rel", "")).lower(), str(tag.get("aria-label", "")).lower(),
             str(tag.get("title", "")).lower(), str(tag.get("href", "")).lower(),
         ])
+        # Evaluate pagination markers on both the element and its ancestors.
+        def pagination_link(node):
+            if node.name != "a":
+                return False
+            for ancestor in [node, *list(node.parents)[:3]]:
+                classes = ancestor.get("class", [])
+                tokens = set(re.split(r"[^a-z0-9]+", " ".join([*classes, str(ancestor.get("id", "")), str(ancestor.get("rel", "")), str(ancestor.get("aria-label", ""))]).lower()))
+                if tokens & {"next", "prev", "previous", "pagination", "pager"}:
+                    return True
+            return False
         for role in roles:
             rule = (rules or {}).get(role, {})
             attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
@@ -175,10 +185,20 @@ def suggest(html: str, base_url: str, limit_per_role: int = 8, rules=None) -> li
                 hint_count = max(0, hint_count - 1)
             if hint_count <= 0:
                 continue
+            is_detail_link = role in {"product_url", "profile_urls", "gallery_urls"} or (role != "next_page" and role.endswith(("_url", "_urls")) and attribute == "href")
+            if is_detail_link and any(pagination_link(node) for node in matches):
+                continue
             example = next((value for t in matches if (value := _extract_value(t, role, base_url, attribute, value_type))), "")
             if not example:
                 continue
             score = hint_count * 10 + (8 if len(matches) == 1 and role in {"actress_name", "next_page"} else 0)
+            if role == "price" and attribute in {"auto", "text"}:
+                # Prefer a single monetary value, not a container with stock/button text.
+                price_pattern = r"(?:[£$€¥₹]\s*)?\d[\d,.]*(?:\s*[A-Z]{3})?"
+                if re.fullmatch(price_pattern, example.strip()):
+                    score += 20
+                else:
+                    score -= 15
             results.append(Suggestion(role, selector, score, len(matches), example[:150], attribute))
     best: list[Suggestion] = []
     for role in roles:
