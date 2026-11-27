@@ -12,6 +12,6 @@ class SiteConfig:
     name: str
     start_url: str
     fetch_mode: str = "requests"
-    selectors: Dict[str, str] = field(default_factory=dict)
+    selectors: Dict[str, str | dict[str, str]] = field(default_factory=dict)
     max_pages: int = 1
     id: int | None = None
