@@ -515,25 +515,22 @@ class WorkflowBuilder(QWidget):
         dialog.setWindowTitle("Workflow Python Code Preview")
         dialog.resize(1050, 750)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("Standalone Python preview. Modular ZIP uses the same runtime with separate configuration."))
+        layout.addWidget(QLabel("Standalone Python preview. Export the complete workflow as a single Python file."))
         editor = QPlainTextEdit()
         editor.setReadOnly(True)
         editor.setPlainText(script)
         layout.addWidget(editor, 1)
         bar = QHBoxLayout()
-        def save(modular):
-            suffix = "zip" if modular else "py"
-            path, _ = QFileDialog.getSaveFileName(dialog, "Export workflow", "workflow_scraper." + suffix,
-                                                 ("ZIP archive (*.zip)" if modular else "Python (*.py)"))
+        def save():
+            path, _ = QFileDialog.getSaveFileName(dialog, "Export workflow", "workflow_scraper.py", "Python (*.py)")
             if path:
                 try:
-                    export_workflow(self.stages, path, modular)
+                    export_workflow(self.stages, path)
                     self.status.setText("Exported workflow: " + path)
                     QMessageBox.information(dialog, "Workflow export", "Saved " + path)
                 except Exception as exc:
                     QMessageBox.warning(dialog, "Workflow export", str(exc))
-        for label, action in [("Export Standalone .py", lambda: save(False)),
-                              ("Export Modular .zip", lambda: save(True)),
+        for label, action in [("Export Standalone .py", save),
                               ("Close", dialog.accept)]:
             button = QPushButton(label)
             button.clicked.connect(action)
