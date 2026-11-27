@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Browser action search fixture</title></head>
+<body><h1>Search test</h1><form id="form"><input id="search" value="old value"><button id="submit">Search</button></form><div id="loading" hidden>Loading...</div><div id="results">No search yet</div>
+<script>
+document.getElementById('form').addEventListener('submit',event=>{
+event.preventDefault();
+const term=document.getElementById('search').value;
+const loading=document.getElementById('loading'), results=document.getElementById('results');
+loading.hidden=false;
+setTimeout(()=>{results.textContent='';for(let i=1;i<=3;i++){const p=document.createElement('p');p.className='item';p.textContent=term+' result '+i;results.appendChild(p);}loading.hidden=true;},700);
+});
+</script></body></html>

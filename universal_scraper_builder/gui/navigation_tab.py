@@ -3,6 +3,9 @@ from threading import Event
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QFormLayout, QLineEdit, QSpinBox, QPushButton, QHBoxLayout, QLabel, QPlainTextEdit
 from universal_scraper_builder.core.navigation import navigate_pages, navigate_growth
+from universal_scraper_builder.core.browser_actions import run_actions
+from .action_builder import ActionBuilder
+from PySide6.QtWidgets import QTabWidget
 
 class NavigationWorker(QObject):
     message = Signal(str)
@@ -13,10 +16,14 @@ class NavigationWorker(QObject):
         self.args = (url, selector, limit, marker, timeout)
         self.cancel = Event()
         self.mode, self.idle_limit = mode, idle_limit
+        self.action_steps = []
+        self.variables = {}
     @Slot()
     def run(self):
         try:
-            if self.mode == 'next':
+            if self.mode == 'actions':
+                pages = run_actions(self.args[0], self.action_steps, self.variables, cancel=self.cancel, progress=self.message.emit)
+            elif self.mode == 'next':
                 pages = navigate_pages(*self.args, cancel=self.cancel, progress=self.message.emit)
             else:
                 url, selector, limit, marker, timeout = self.args
@@ -40,6 +47,13 @@ class NavigationTab(QWidget):
         self.snapshots = []
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Test browser clicks and next-page navigation in one Chrome session. Uses the URL at the top of the application."))
+        tabs = QTabWidget()
+        layout.addWidget(tabs, 2)
+        quick = QWidget()
+        quick_layout = QVBoxLayout(quick)
+        tabs.addTab(quick, 'Quick Navigation')
+        self.builder = ActionBuilder(self.start_actions, self)
+        tabs.addTab(self.builder, 'Browser Action Builder')
         form = QFormLayout()
         self.selector = QLineEdit("li.next a")
         self.marker = QLineEdit()
@@ -60,8 +74,8 @@ class NavigationTab(QWidget):
         self.idle.setValue(2)
         form.addRow('Maximum growth actions (after initial page)',self.actions)
         form.addRow('Consecutive no-growth attempts',self.idle)
-        layout.addLayout(form)
-        layout.addWidget(QLabel('Load More / Scroll require a CSS marker matching each repeated content item. Captures are cumulative, not separate records.'))
+        quick_layout.addLayout(form)
+        quick_layout.addWidget(QLabel('Load More / Scroll require a CSS marker matching each repeated content item. Captures are cumulative, not separate records.'))
         bar = QHBoxLayout()
         self.once = QPushButton("Test Single Click")
         self.run = QPushButton("Test Next-page Navigation")
@@ -74,9 +88,12 @@ class NavigationTab(QWidget):
         self.once.clicked.connect(lambda: self.start(2))
         self.run.clicked.connect(lambda: self.start(self.limit.value()))
         self.stop_btn.clicked.connect(self.stop)
-        for button in (self.once,self.run,self.more,self.scroll,self.stop_btn):
+        for button in (self.once,self.run,self.more,self.scroll):
             bar.addWidget(button)
-        layout.addLayout(bar)
+        quick_layout.addLayout(bar)
+        quick_layout.addStretch()
+        # Stop stays visible on both sub-tabs.
+        layout.addWidget(self.stop_btn)
         self.activity = QPlainTextEdit()
         self.activity.setReadOnly(True)
         layout.addWidget(self.activity,1)
@@ -84,7 +101,10 @@ class NavigationTab(QWidget):
         self.html.setReadOnly(True)
         layout.addWidget(QLabel("Last captured HTML"))
         layout.addWidget(self.html,2)
-    def start(self, limit, mode='next'):
+    def start_actions(self, steps, variables):
+        self.start(1, 'actions', steps, variables)
+
+    def start(self, limit, mode='next', steps=None, variables=None):
         if self.thread is not None or self.main.thread is not None or self.main.workflow_builder.thread is not None:
             self.activity.appendPlainText("Another task is running.")
             return
@@ -92,6 +112,8 @@ class NavigationTab(QWidget):
         self.activity.clear()
         self.html.clear()
         self.worker = NavigationWorker(self.main.url.text(), self.selector.text(), limit, self.marker.text(), self.timeout.value(), mode, self.idle.value())
+        self.worker.action_steps = steps or []
+        self.worker.variables = variables or {}
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -105,6 +127,7 @@ class NavigationTab(QWidget):
         self.run.setEnabled(False)
         self.more.setEnabled(False)
         self.scroll.setEnabled(False)
+        self.builder.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.thread.start()
     @Slot(object)
@@ -123,4 +146,5 @@ class NavigationTab(QWidget):
         self.run.setEnabled(True)
         self.more.setEnabled(True)
         self.scroll.setEnabled(True)
+        self.builder.setEnabled(True)
         self.stop_btn.setEnabled(False)
