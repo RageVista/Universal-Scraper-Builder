@@ -8,7 +8,7 @@ class TransformationDialog(QDialog):
         super().__init__(parent)
         self.steps = steps
         self.setWindowTitle("Transformations — " + name)
-        self.resize(750, 560)
+        self.resize(800, 700)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Steps run top to bottom on each extracted value, before URL resolution."))
         self.items = QListWidget()
@@ -23,16 +23,26 @@ class TransformationDialog(QDialog):
         self.op.currentTextChanged.connect(self.operation_changed)
         bar = QHBoxLayout()
         for name, action in [("Add Step", self.add), ("Update Selected", self.update_step),
-                             ("Remove", self.remove), ("Move Up", lambda: self.move(-1)),
+                             ("New Step", self.new_step), ("Remove", self.remove), ("Move Up", lambda: self.move(-1)),
                              ("Move Down", lambda: self.move(1))]:
             button = QPushButton(name)
             button.clicked.connect(action)
             bar.addWidget(button)
         layout.addLayout(bar)
+        self.draft_label = QLabel("Current step preview (not yet saved)")
+        layout.addWidget(self.draft_label)
+        self.draft_input = QLineEdit()
+        self.draft_input.setReadOnly(True)
+        layout.addWidget(QLabel("Input to current step"))
+        layout.addWidget(self.draft_input)
+        self.draft_output = QLineEdit()
+        self.draft_output.setReadOnly(True)
+        layout.addWidget(QLabel("Output from current step"))
+        layout.addWidget(self.draft_output)
         layout.addWidget(QLabel("Sample extracted value (editable)"))
         self.sample = QLineEdit(sample)
         layout.addWidget(self.sample)
-        layout.addWidget(QLabel("Transformed result"))
+        layout.addWidget(QLabel("Full configured sequence result (saved steps only)"))
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
         self.output.setMaximumHeight(100)
@@ -42,6 +52,9 @@ class TransformationDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self.sample.textChanged.connect(self.preview)
+        self.op.currentTextChanged.connect(self.preview_draft)
+        self.a.textChanged.connect(self.preview_draft)
+        self.b.textChanged.connect(self.preview_draft)
         self.items.currentRowChanged.connect(self.selected)
         self.operation_changed(self.op.currentText())
         self.refresh()
@@ -71,10 +84,16 @@ class TransformationDialog(QDialog):
             self.op.setCurrentText(step["op"])
             self.a.setText(step.get("a",""))
             self.b.setText(step.get("b",""))
+        self.preview_draft()
+
+    def new_step(self):
+        self.items.setCurrentRow(-1)
+        self.items.clearSelection()
+        self.preview_draft()
 
     def add(self):
         self.steps.append(self.step())
-        self.refresh(len(self.steps)-1)
+        self.refresh()
 
     def update_step(self):
         row = self.items.currentRow()
@@ -95,7 +114,25 @@ class TransformationDialog(QDialog):
             self.steps[row], self.steps[target] = self.steps[target], self.steps[row]
             self.refresh(target)
 
+    def preview_draft(self, *_args):
+        row = self.items.currentRow()
+        editing = 0 <= row < len(self.steps)
+        prefix = self.steps[:row] if editing else self.steps
+        self.draft_label.setText(f"Current step preview — replacing step {row+1}" if editing else "Current step preview — appending a new step")
+        try:
+            value = apply_transformations(self.sample.text(), prefix)
+            self.draft_input.setText(value)
+        except (ValueError, TypeError) as exc:
+            self.draft_input.clear()
+            self.draft_output.setText("Earlier step error: " + str(exc))
+            return
+        try:
+            self.draft_output.setText(apply_transformations(value, [self.step()]))
+        except (ValueError, TypeError) as exc:
+            self.draft_output.setText("Step error: " + str(exc))
+
     def preview(self, *_args):
+        self.preview_draft()
         try:
             validate_transformations(self.steps)
         except ValueError as exc:
