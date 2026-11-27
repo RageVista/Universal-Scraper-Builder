@@ -2,7 +2,7 @@
 from threading import Event
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from universal_scraper_builder.core.fetch import fetch
-from universal_scraper_builder.core.analyzer import extract
+from universal_scraper_builder.core.analyzer import page_result
 
 class Worker(QObject):
     progress = Signal(str)
@@ -11,13 +11,14 @@ class Worker(QObject):
     failed = Signal(str)
     finished = Signal()
 
-    def __init__(self, task: str, url: str, mode: str, selectors=None, max_pages: int = 1):
+    def __init__(self, task: str, url: str, mode: str, selectors=None, max_pages: int = 1, record_container: str = ""):
         super().__init__()
         self.task = task
         self.url = url
         self.mode = mode
         self.selectors = selectors or {}
         self.max_pages = max_pages
+        self.record_container = record_container
         self._stop = Event()
 
     def cancel(self):
@@ -43,10 +44,10 @@ class Worker(QObject):
                     page = fetch(url, self.mode, cancel=self._stop)
                     if self._stop.is_set():
                         break
-                    values, errors = extract(page.html, page.url, self.selectors)
-                    results.append({"url": page.url, "data": values, "errors": errors})
+                    result = page_result(page.html, page.url, self.selectors, self.record_container)
+                    results.append(result)
                     self.preview_ready.emit(results.copy())
-                    following = values.get("next_page", [])
+                    following = result["data"].get("next_page", [])
                     if not following:
                         break
                     url = following[0]

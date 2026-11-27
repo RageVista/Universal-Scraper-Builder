@@ -19,6 +19,9 @@ class ConfigStore:
                 max_pages INTEGER NOT NULL DEFAULT 1,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(sites)")}
+            if "record_container" not in columns:
+                db.execute("ALTER TABLE sites ADD COLUMN record_container TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _connect(self):
@@ -31,15 +34,15 @@ class ConfigStore:
 
     def save(self, site: SiteConfig) -> int:
         payload = (site.name.strip(), site.start_url, site.fetch_mode,
-                   json.dumps(site.selectors, sort_keys=True), site.max_pages)
+                   json.dumps(site.selectors), site.max_pages, site.record_container)
         if not payload[0]:
             raise ValueError("Site name is required")
         with self._connect() as db:
-            db.execute("""INSERT INTO sites(name,start_url,fetch_mode,selectors_json,max_pages)
-                VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+            db.execute("""INSERT INTO sites(name,start_url,fetch_mode,selectors_json,max_pages,record_container)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
                 start_url=excluded.start_url, fetch_mode=excluded.fetch_mode,
                 selectors_json=excluded.selectors_json, max_pages=excluded.max_pages,
-                updated_at=CURRENT_TIMESTAMP""", payload)
+                record_container=excluded.record_container, updated_at=CURRENT_TIMESTAMP""", payload)
             row = db.execute("SELECT id FROM sites WHERE name=?", (payload[0],)).fetchone()
             return row[0]
 
@@ -49,7 +52,7 @@ class ConfigStore:
 
     def load(self, site_id: int) -> SiteConfig:
         with self._connect() as db:
-            row = db.execute("SELECT id,name,start_url,fetch_mode,selectors_json,max_pages FROM sites WHERE id=?", (site_id,)).fetchone()
+            row = db.execute("SELECT id,name,start_url,fetch_mode,selectors_json,max_pages,record_container FROM sites WHERE id=?", (site_id,)).fetchone()
         if row is None:
             raise KeyError(site_id)
-        return SiteConfig(name=row[1], start_url=row[2], fetch_mode=row[3], selectors=json.loads(row[4]), max_pages=row[5], id=row[0])
+        return SiteConfig(name=row[1], start_url=row[2], fetch_mode=row[3], selectors=json.loads(row[4]), max_pages=row[5], id=row[0], record_container=row[6])

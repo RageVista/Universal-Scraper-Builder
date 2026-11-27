@@ -15,3 +15,4 @@ class SiteConfig:
     selectors: Dict[str, str | dict[str, str]] = field(default_factory=dict)
     max_pages: int = 1
     id: int | None = None
+    record_container: str = ""

@@ -6,7 +6,7 @@ from .models import SiteConfig
 
 def generate_script(site: SiteConfig) -> str:
     settings = {"start_url": site.start_url, "selectors": site.selectors,
-                "max_pages": site.max_pages, "fetch_mode": site.fetch_mode}
+                "max_pages": site.max_pages, "fetch_mode": site.fetch_mode, "record_container": site.record_container}
     config_json = json.dumps(settings, indent=2, ensure_ascii=False)
     # The exported file intentionally does not import this project's modules.
     return '''#!/usr/bin/env python3
@@ -70,6 +70,59 @@ def scrape_page(url, html, selectors):
         data[role] = results
     return data
 
+def _extract_value(tag, role: str, base_url: str, attribute: str = "auto", value_type: str = "auto") -> str:
+    if attribute == "text":
+        candidate = tag.get_text(" ", strip=True)
+    elif attribute != "auto":
+        candidate = tag.get(attribute)
+    elif role == "image_urls":
+        # Explicitly distinguish a thumbnail reference from confirmed full-size URLs.
+        candidate = tag.get("data-full") or tag.get("data-original") or tag.get("src") or tag.get("href")
+    elif role in {"profile_urls", "gallery_urls", "next_page"}:
+        candidate = tag.get("href") or tag.get("data-url")
+    else:
+        candidate = tag.get_text(" ", strip=True)
+    if not candidate:
+        return ""
+    value = (" ".join(candidate) if isinstance(candidate, list) else str(candidate)).strip()
+    if not value:
+        return ""
+    if value_type == "url" or (value_type == "auto" and role in {"image_urls", "profile_urls", "gallery_urls", "next_page"}):
+        value = urljoin(base_url, value)
+        if urlparse(value).scheme not in {"http", "https"}:
+            return ""
+    return value
+
+
+def extract_records(html, base_url, selectors, container):
+    soup = BeautifulSoup(html, "html.parser")
+    records, errors = [], {}
+    try:
+        containers = soup.select(container)
+    except (ValueError, SyntaxError, TypeError) as exc:
+        return [], {"record_container": str(exc)}
+    if not containers:
+        return [], {"record_container": "No matching containers"}
+    for node in containers:
+        record = {}
+        for role, rule in selectors.items():
+            if role == "next_page":
+                continue
+            selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
+            if not selector:
+                continue
+            attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+            value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
+            try:
+                matches = [node] if selector == ":scope" else node.select(selector)
+                values = [_extract_value(tag, role, base_url, attribute, value_type) for tag in matches]
+                record[role] = [value for value in values if value]
+            except (ValueError, SyntaxError, TypeError) as exc:
+                record[role] = []
+                errors[role] = str(exc)
+        records.append(record)
+    return records, errors
+
 def run(url, max_pages, mode):
     visited, pages = set(), []
     for _ in range(max_pages):
@@ -78,7 +131,10 @@ def run(url, max_pages, mode):
         visited.add(url)
         final_url, html = get_html(url, mode)
         data = scrape_page(final_url, html, CONFIG["selectors"])
-        pages.append({"url": final_url, "data": data})
+        result = {"url": final_url, "data": data}
+        if CONFIG.get("record_container"):
+            result["records"], result["errors"] = extract_records(html, final_url, CONFIG["selectors"], CONFIG["record_container"])
+        pages.append(result)
         following = data.get("next_page", [])
         if not following:
             break

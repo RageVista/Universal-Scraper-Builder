@@ -112,6 +112,7 @@ INSTALL = r"""
 class VisualInspector(QWidget):
     assigned = Signal(str, str, str)
     message = Signal(str)
+    container_assigned = Signal(str)
 
     def __init__(self, url_provider, parent=None):
         super().__init__(parent)
@@ -179,6 +180,9 @@ class VisualInspector(QWidget):
         highlight = QPushButton("Highlight Matches")
         highlight.clicked.connect(self.highlight)
         form.addWidget(highlight)
+        container_button = QPushButton("Use as Record Container")
+        container_button.clicked.connect(self.assign_container)
+        form.addWidget(container_button)
         self.tag_label = QLabel("HTML tag: —")
         form.addWidget(self.tag_label)
         self.count_label = QLabel("Matches: —")
@@ -344,6 +348,12 @@ class VisualInspector(QWidget):
         result = json.loads(raw)
         self.count_label.setText("Matches: " + str(result["count"]))
         self.status.setText(result["error"] or f'{result["count"]} matching elements')
+
+    def assign_container(self):
+        selector = self.selector.text().strip()
+        if selector:
+            self.container_assigned.emit(selector)
+            self.status.setText("Record container assigned. Test in Selector Builder.")
 
     def set_fields(self, fields):
         previous = self.role.currentText()

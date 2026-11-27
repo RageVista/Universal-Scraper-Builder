@@ -102,6 +102,22 @@ class CoreTests(unittest.TestCase):
         exec(generate_script(site), ns)
         self.assertEqual(ns["scrape_page"](site.start_url, html, rules), expected)
 
+    def test_record_grouping(self):
+        from universal_scraper_builder.core.analyzer import page_result
+        html = '<article class="card"><h3>A</h3><p>In stock</p></article><article class="card"><h3>B</h3><p>In stock</p></article><article class="card"><h3>C</h3></article><a href="/next">Next</a>'
+        rules = {"name": "h3", "stock": "p", "next_page": "a"}
+        result = page_result(html, "https://example.org", rules, "article.card")
+        self.assertEqual([r["stock"] for r in result["records"]], [["In stock"], ["In stock"], []])
+        self.assertEqual(result["data"]["next_page"], ["https://example.org/next"])
+        self.assertNotIn("next_page", result["records"][0])
+        site = SiteConfig(name="Grouped", start_url="https://example.org", selectors=rules, record_container="article.card")
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(Path(tmp) / "config.sqlite3")
+            self.assertEqual(store.load(store.save(site)).record_container, "article.card")
+        ns = {"__name__": "export_test"}
+        exec(generate_script(site), ns)
+        self.assertEqual(ns["extract_records"](html, site.start_url, rules, site.record_container)[0], result["records"])
+
     def test_url_validation(self):
         with self.assertRaises(ValueError):
             validate_url('file:///etc/passwd')

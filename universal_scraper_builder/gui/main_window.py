@@ -8,10 +8,10 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
     QLineEdit, QPushButton, QComboBox, QTabWidget, QTextEdit, QLabel,
     QSplitter, QTreeWidget, QTreeWidgetItem, QTableWidget, QTableWidgetItem,
-    QHeaderView, QSpinBox, QMessageBox, QFileDialog, QGroupBox,
+    QHeaderView, QSpinBox, QMessageBox, QFileDialog, QGroupBox, QInputDialog, QAbstractItemView,
 )
 from universal_scraper_builder.core.models import ROLES, SiteConfig
-from universal_scraper_builder.core.analyzer import suggest, extract, html_tree
+from universal_scraper_builder.core.analyzer import suggest, extract, html_tree, page_result, suggest_containers
 from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.generator import export_script
 from universal_scraper_builder.core.storage import ConfigStore
@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
         self._build_logs()
         self.visual_inspector = VisualInspector(self.url.text, self)
         self.visual_inspector.assigned.connect(self.assign_visual_selector)
+        self.visual_inspector.container_assigned.connect(self.container.setText)
         self.visual_inspector.message.connect(self.log)
         self.tabs.addTab(self.visual_inspector, "Visual Inspector")
         self.sync_fields()
@@ -134,6 +135,16 @@ class MainWindow(QMainWindow):
         preset_row.addWidget(self._button("Add Field", self.add_field))
         preset_row.addWidget(self._button("Delete Selected", self.delete_fields))
         layout.addLayout(preset_row)
+        container_row = QHBoxLayout()
+        container_row.addWidget(QLabel("Record Container:"))
+        self.container = QLineEdit()
+        self.container.setPlaceholderText("Optional: article.product_pod")
+        container_row.addWidget(self.container, 1)
+        container_row.addWidget(self._button("Suggest Containers", self.choose_container))
+        container_row.addWidget(self._button("Test Container", self.test_container))
+        layout.addLayout(container_row)
+        self.container_status = QLabel("Blank = independent field lists; next_page is always page-level.")
+        layout.addWidget(self.container_status)
         layout.addWidget(QLabel("Edit field names and CSS selectors. Use next_page for pagination."))
         self.rules = QTableWidget(0, 4)
         self.rules.setHorizontalHeaderLabels(["Field name", "CSS selector", "Extract attribute", "Value type"])
@@ -156,6 +167,31 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Double-click a suggested row to populate its selector:"))
         layout.addWidget(self.suggestion_table, 1)
         self.tabs.addTab(page, "Selector Builder")
+
+    def choose_container(self):
+        if self.current_page is None:
+            self.log("Analyse a URL first")
+            return
+        candidates = suggest_containers(self.current_page.html)
+        if not candidates:
+            self.container_status.setText("No repeating candidates found; use visual inspection.")
+            return
+        labels = [f"{selector} ({count} matches)" for selector, count in candidates]
+        choice, ok = QInputDialog.getItem(self, "Record containers", "Candidate selector", labels, 0, False)
+        if ok:
+            self.container.setText(candidates[labels.index(choice)][0])
+            self.test_container()
+
+    def test_container(self):
+        from bs4 import BeautifulSoup
+        if self.current_page is None:
+            self.log("Analyse a URL first")
+            return
+        try:
+            count = len(BeautifulSoup(self.current_page.html, "html.parser").select(self.container.text().strip()))
+            self.container_status.setText(f"{count} matching record containers")
+        except Exception as exc:
+            self.container_status.setText(str(exc))
 
     def append_rule(self, name, rule=""):
         row = self.rules.rowCount()
@@ -225,6 +261,7 @@ class MainWindow(QMainWindow):
         else:
             rules = {"name": {"attribute": "text"}, "next_page": {"attribute": "href", "value_type": "url"}}
         self.set_rules(rules)
+        self.container.clear()
 
     def collect_rules(self):
         rules = {}
@@ -247,9 +284,17 @@ class MainWindow(QMainWindow):
         row.addWidget(self._button("Test Multi-page Live", self.preview_live))
         row.addStretch()
         layout.addLayout(row)
+        self.preview_views = QTabWidget()
+        self.preview_table = QTableWidget()
+        self.preview_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.preview_views.addTab(self.preview_table, "Table View")
         self.preview_text = QTextEdit()
         self.preview_text.setReadOnly(True)
-        layout.addWidget(self.preview_text)
+        self.preview_views.addTab(self.preview_text, "JSON View")
+        self.preview_summary = QTextEdit()
+        self.preview_summary.setReadOnly(True)
+        self.preview_views.addTab(self.preview_summary, "Summary")
+        layout.addWidget(self.preview_views)
         layout.addWidget(QLabel("Image URLs are discovered candidates (often thumbnails), not verified full-size files. No downloads occur."))
         self.tabs.addTab(page, "Extraction Preview")
 
@@ -269,7 +314,7 @@ class MainWindow(QMainWindow):
     def current_config(self):
         return SiteConfig(name=self.site_name.text().strip(), start_url=validate_url(self.url.text()),
                           fetch_mode=self.mode.currentText(), max_pages=self.pages.value(),
-                          selectors=self.collect_rules())
+                          selectors=self.collect_rules(), record_container=self.container.text().strip())
 
     def refresh_sites(self):
         self.site_list.clear()
@@ -289,6 +334,7 @@ class MainWindow(QMainWindow):
         if set(rules).issubset(ROLES) and not any(isinstance(rule, dict) and "value_type" in rule for rule in rules.values()):
             rules = {role: rules.get(role, "") for role in ROLES}
         self.set_rules(rules)
+        self.container.setText(config.record_container)
         self.log(f"Loaded {config.name}")
 
     def save_site(self):
@@ -330,7 +376,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.error(str(exc))
             return
-        self.worker = Worker(task, config.start_url, config.fetch_mode, config.selectors, config.max_pages)
+        self.worker = Worker(task, config.start_url, config.fetch_mode, config.selectors, config.max_pages, config.record_container)
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -404,13 +450,35 @@ class MainWindow(QMainWindow):
             return
         try:
             config = self.current_config()
-            values, errors = extract(self.current_page.html, self.current_page.url, config.selectors)
-            self.show_preview([{"url": self.current_page.url, "data": values, "errors": errors}])
+            self.show_preview([page_result(self.current_page.html, self.current_page.url, config.selectors, config.record_container)])
         except Exception as exc:
             self.error(str(exc))
 
     def show_preview(self, results):
         self.preview_text.setPlainText(json.dumps(results, indent=2, ensure_ascii=False))
+        grouped = any("records" in page for page in results)
+        rows = [(page["url"], record) for page in results for record in page.get("records", [])]
+        if not grouped:
+            rows = [(page["url"], {"field": key, "value": value})
+                    for page in results for key, values in page["data"].items() for value in values]
+        fields = list(dict.fromkeys(key for _, record in rows for key in record))
+        self.preview_table.clear()
+        self.preview_table.setColumnCount(len(fields) + 2)
+        self.preview_table.setHorizontalHeaderLabels(["#", "Page URL"] + fields)
+        self.preview_table.setRowCount(min(len(rows), 5000))
+        for i, (url, record) in enumerate(rows[:5000]):
+            values = [str(i + 1), url] + [
+                " | ".join(record.get(key, [])) if isinstance(record.get(key, []), list)
+                else str(record.get(key, "")) for key in fields]
+            for j, value in enumerate(values):
+                self.preview_table.setItem(i, j, QTableWidgetItem(value))
+        lines = [f"Pages: {len(results)}", f"Records: {len(rows)}" if grouped else f"Independent values: {len(rows)}",
+                 f"Errors: {sum(len(page['errors']) for page in results)}"]
+        if grouped:
+            lines += [f"{key}: {sum(bool(record.get(key)) for _, record in rows)} / {len(rows)} records populated" for key in fields]
+        if len(rows) > 5000:
+            lines.append("Table limited to 5000 rows; JSON contains all results.")
+        self.preview_summary.setPlainText("\n".join(lines))
         self.tabs.setCurrentIndex(2)
         self.log(f"Preview: {len(results)} page(s)")
 

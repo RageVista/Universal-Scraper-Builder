@@ -86,6 +86,53 @@ def extract(html: str, base_url: str, selectors: dict[str, str | dict[str, str]]
     return values, errors
 
 
+
+def extract_records(html, base_url, selectors, container):
+    soup = BeautifulSoup(html, "html.parser")
+    records, errors = [], {}
+    try:
+        containers = soup.select(container)
+    except (ValueError, SyntaxError, TypeError) as exc:
+        return [], {"record_container": str(exc)}
+    if not containers:
+        return [], {"record_container": "No matching containers"}
+    for node in containers:
+        record = {}
+        for role, rule in selectors.items():
+            if role == "next_page":
+                continue
+            selector = (rule.get("selector", "") if isinstance(rule, dict) else rule).strip()
+            if not selector:
+                continue
+            attribute = rule.get("attribute", "auto") if isinstance(rule, dict) else "auto"
+            value_type = rule.get("value_type", "auto") if isinstance(rule, dict) else "auto"
+            try:
+                matches = [node] if selector == ":scope" else node.select(selector)
+                values = [_extract_value(tag, role, base_url, attribute, value_type) for tag in matches]
+                record[role] = [value for value in values if value]
+            except (ValueError, SyntaxError, TypeError) as exc:
+                record[role] = []
+                errors[role] = str(exc)
+        records.append(record)
+    return records, errors
+
+def page_result(html, url, selectors, container=""):
+    data, errors = extract(html, url, selectors)
+    result = {"url": url, "data": data, "errors": errors}
+    if container.strip():
+        records, record_errors = extract_records(html, url, selectors, container)
+        result["records"] = records
+        result["errors"].update(record_errors)
+    return result
+
+def suggest_containers(html):
+    soup = BeautifulSoup(html, "html.parser")
+    counts = Counter()
+    for node in soup.find_all(["article", "li", "div", "tr", "section"]):
+        if node.get("class") and node.find("a", href=True):
+            counts[element_selector(node)] += 1
+    return [(selector, count) for selector, count in counts.most_common(30) if count > 1]
+
 def suggest(html: str, base_url: str, limit_per_role: int = 8) -> list[Suggestion]:
     soup = BeautifulSoup(html, "html.parser")
     results: list[Suggestion] = []
