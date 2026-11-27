@@ -66,6 +66,25 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(namespace['CONFIG']['selectors'], {'aliases': '.alias'})
         self.assertIn('No image downloads', source.replace('no image downloads', 'No image downloads'))
 
+    def test_explicit_attribute_roundtrip_and_export(self):
+        html = '<a title="Full title" href="/book">Short...</a><img src="/thumb.jpg" data-full="/full.jpg">'
+        rules = {"actress_name": {"selector": "a", "attribute": "title"},
+                 "profile_urls": {"selector": "a", "attribute": "href"},
+                 "image_urls": {"selector": "img", "attribute": "src"}}
+        site = SiteConfig(name="Attributes", start_url="https://example.org", selectors=rules)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(Path(tmp) / "config.sqlite3")
+            self.assertEqual(store.load(store.save(site)).selectors, rules)
+        data, errors = extract(html, site.start_url, rules)
+        self.assertFalse(errors)
+        self.assertEqual(data["actress_name"], ["Full title"])
+        self.assertEqual(data["profile_urls"], ["https://example.org/book"])
+        self.assertEqual(data["image_urls"], ["https://example.org/thumb.jpg"])
+        ns = {"__name__": "export_test"}
+        exec(generate_script(site), ns)
+        self.assertEqual(ns["scrape_page"](site.start_url, html, rules),
+                         {key: data[key] for key in rules})
+
     def test_url_validation(self):
         with self.assertRaises(ValueError):
             validate_url('file:///etc/passwd')
