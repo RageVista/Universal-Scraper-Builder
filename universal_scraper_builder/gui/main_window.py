@@ -16,13 +16,14 @@ from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.generator import export_script
 from universal_scraper_builder.core.storage import ConfigStore
 from .workers import Worker
+from .visual_inspector import VisualInspector
 
 LOG = logging.getLogger(__name__)
 
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P1")
+        self.setWindowTitle("Universal Scraper Builder — P2")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -79,8 +80,16 @@ class MainWindow(QMainWindow):
         self._build_selectors()
         self._build_preview()
         self._build_logs()
+        self.visual_inspector = VisualInspector(self.url.text, self)
+        self.visual_inspector.assigned.connect(self.assign_visual_selector)
+        self.visual_inspector.message.connect(self.log)
+        self.tabs.addTab(self.visual_inspector, "Visual Inspector")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
+
+    def assign_visual_selector(self, role, selector):
+        self.selectors[role].setText(selector)
+        self.log(f"Visual selector assigned: {role}: {selector}")
 
     def _build_inspector(self):
         page = QWidget()
@@ -89,6 +98,7 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Horizontal)
         self.dom = QTreeWidget()
         self.dom.setHeaderLabels(["HTML element", "Candidate CSS selector"])
+        self.dom.setColumnWidth(0, 250)
         self.dom.itemClicked.connect(self.inspect_node)
         split.addWidget(self.dom)
         self.html_source = QTextEdit()
