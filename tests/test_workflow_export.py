@@ -39,3 +39,16 @@ class WorkflowExportTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "main.py", "--help"], cwd=p/"project", capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("--workers", result.stdout)
+
+    def test_standalone_cli(self):
+        import ast
+        script = generate_workflow_script(self.stages())
+        self.assertFalse(any(isinstance(node, ast.ImportFrom) and node.level
+                             for node in ast.walk(ast.parse(script))))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "scraper.py").write_text(script, encoding="utf-8")
+            result = subprocess.run([sys.executable, "-I", "scraper.py", "--help"],
+                                    cwd=p, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("--workers", result.stdout)

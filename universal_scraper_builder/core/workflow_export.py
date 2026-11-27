@@ -2,7 +2,7 @@
 from dataclasses import asdict
 from pathlib import Path
 import json
-import re
+import ast
 import zipfile
 from .workflow import validate_stages
 
@@ -18,6 +18,17 @@ def _data(stages):
         raise ValueError("; ".join(errors))
     return [asdict(stage) for stage in stages]
 
+def _standalone_source(source):
+    """Remove internal relative imports at any indentation level."""
+    lines = source.splitlines(keepends=True)
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            if node.level != 1 or node.module not in MODULES:
+                raise ValueError(f"Unsupported relative import: {node.module}")
+            for index in range(node.lineno - 1, node.end_lineno):
+                lines[index] = ""
+    return "".join(lines)
+
 def generate_workflow_script(stages):
     data = _data(stages)
     # Combine exact runtime modules, removing only their internal relative imports.
@@ -25,11 +36,13 @@ def generate_workflow_script(stages):
              "# Install: pip install requests beautifulsoup4 selenium"]
     for name in MODULES:
         source = _source(name)
-        source = re.sub(r"(?m)^[ \\t]*from \\.(?:models|fetch|analyzer) import [^\\n]+\\n", "", source)
+        source = _standalone_source(source)
         parts.append(source)
     parts.append("CONFIG = " + repr(data))
     parts.append(CLI)
     script = "\n\n".join(parts)
+    if any(isinstance(node, ast.ImportFrom) and node.level for node in ast.walk(ast.parse(script))):
+        raise ValueError("Standalone export contains relative imports")
     compile(script, "workflow_scraper.py", "exec")
     return script
 
