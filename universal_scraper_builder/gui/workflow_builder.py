@@ -85,9 +85,16 @@ class WorkflowBuilder(QWidget):
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("Configure workflow stage")
+        dialog.setMinimumWidth(760)
+        dialog.resize(900, dialog.sizeHint().height())
         form = QFormLayout(dialog)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         name = QLineEdit(s.name)
         url = QLineEdit(s.config.start_url)
+        url.setMinimumWidth(540)
+        url.setCursorPosition(0)
+        url.setToolTip(s.config.start_url)
+        url.textChanged.connect(url.setToolTip)
         source = QComboBox()
         source.addItem("Starting URL", "")
         for parent in self.stages[:self.stages.index(s)]:
