@@ -1,4 +1,5 @@
 """SQLite site configuration storage; user data kept outside the source tree."""
+from contextlib import contextmanager
 from pathlib import Path
 import json
 import sqlite3
@@ -19,8 +20,14 @@ class ConfigStore:
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
 
+    @contextmanager
     def _connect(self):
-        return sqlite3.connect(self.path)
+        db = sqlite3.connect(self.path)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def save(self, site: SiteConfig) -> int:
         payload = (site.name.strip(), site.start_url, site.fetch_mode,
