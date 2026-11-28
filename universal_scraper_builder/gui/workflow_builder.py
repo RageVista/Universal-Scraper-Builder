@@ -14,6 +14,8 @@ from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.workflow_export import generate_workflow_script, export_workflow
 
 from .stage_navigation_dialog import StageNavigationDialog
+from .verification_dialog import VerificationWorker, VerificationDialog
+from universal_scraper_builder.core.workflow_verification import bounded_stages
 
 class WorkflowWorker(QObject):
     progress = Signal(str)
@@ -114,6 +116,10 @@ class WorkflowBuilder(QWidget):
         controls.addWidget(code)
         self.edit_buttons.append(code)
         layout.addLayout(controls)
+        verify=QPushButton('Verify Fields / Test Standalone Scraper')
+        verify.clicked.connect(self.verify_scraper)
+        self.edit_buttons.append(verify)
+        layout.addWidget(verify)
         self.progress_label = QLabel("No workflow running")
         layout.addWidget(self.progress_label)
         self.progress_bar = QProgressBar()
@@ -537,6 +543,48 @@ class WorkflowBuilder(QWidget):
                 self.activity.appendPlainText("Exported " + path)
             except OSError as exc:
                 self.status.setText(str(exc))
+
+    def verify_scraper(self):
+        if self.editing_id or self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.website_analysis.thread is not None:
+            return
+        try:
+            stages=bounded_stages(self.stages)
+        except ValueError as exc:
+            QMessageBox.warning(self,'Verification',str(exc))
+            return
+        if QMessageBox.question(self,'Live verification','Run a bounded internal workflow and its standalone export? Up to two root pages and three inputs per child stage, twice. Current settings are unchanged.',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+            return
+        self.verification_report=None
+        self.activity.clear()
+        self.thread=QThread(self)
+        self.worker=VerificationWorker(stages)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self.activity.appendPlainText)
+        self.worker.result.connect(self.store_verification)
+        self.worker.failed.connect(self.status.setText)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self.finish_verification)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.sync_controls()
+        self.stop_button.setEnabled(True)
+        self.main.start_btn.setEnabled(False)
+        self.status.setText('Verifying scraper...')
+        self.started_at=monotonic()
+        self.timer.start()
+        self.thread.start()
+
+    @Slot(object)
+    def store_verification(self,report):
+        self.verification_report=report
+
+    @Slot()
+    def finish_verification(self):
+        self.finish_run()
+        if self.verification_report is not None:
+            self.status.setText('Verification complete')
+            VerificationDialog(self.verification_report,self).exec()
 
     def preview_code(self):
         if self.editing_id or self.thread is not None:

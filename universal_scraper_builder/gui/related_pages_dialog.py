@@ -16,10 +16,13 @@ class RelatedPagesDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setColumnWidth(1,260)
         self.table.horizontalHeader().setSectionResizeMode(3,QHeaderView.Stretch)
         for i,group in enumerate(discovery["groups"]):
             for j,value in enumerate((group["field"],group["pattern"],len(group["urls"]),group["urls"][0])):
-                self.table.setItem(i,j,QTableWidgetItem(str(value)))
+                item=QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                self.table.setItem(i,j,item)
         layout.addWidget(self.table)
         self.sample=QPushButton("Analyse Selected Sample / Suggest Workflow")
         self.sample.clicked.connect(self.choose)
