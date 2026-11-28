@@ -12,7 +12,7 @@ CONTAINERS = {"article","div","li","tr","section","figure","dl"}
 GENERIC = {"row","col","container","wrapper","active","selected","clearfix","hidden","visible","even","odd"}
 
 def in_chrome(node):
-    return any(isinstance(p,Tag) and (p.name in EXCLUDED or p.get("role") in ("navigation","banner","contentinfo","complementary")) for p in [node,*node.parents])
+    return any(isinstance(p,Tag) and (p.name in EXCLUDED or p.get("role") in ("navigation","banner","contentinfo","complementary") or set(p.get("class",[])) & {"breadcrumb","breadcrumbs","pager","pagination"}) for p in [node,*node.parents])
 
 def shape(node):
     return tuple(child.name for child in node.children if isinstance(child,Tag) and child.name not in EXCLUDED)[:20]

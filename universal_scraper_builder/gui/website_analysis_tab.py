@@ -5,23 +5,35 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
     QTableWidget,QTableWidgetItem,QAbstractItemView,QHeaderView,QMessageBox)
 from universal_scraper_builder.core.fetch import fetch,validate_url
 from universal_scraper_builder.core.website_analysis import analyze_website
+from universal_scraper_builder.core.field_discovery import suggest_fields,detect_pagination
+from .suggestions_dialog import SuggestionsDialog
 
 class AnalysisWorker(QObject):
     result=Signal(object)
     failed=Signal(str)
+    captured=Signal(object)
+    suggestions=Signal(object)
     finished=Signal()
-    def __init__(self,url,mode,page=None):
+    def __init__(self,url,mode,page=None,scope=None):
         super().__init__()
         self.url,self.mode,self.page=url,mode,page
         self.cancel=Event()
+        self.scope=scope
     @Slot()
     def run(self):
         try:
             page=self.page or fetch(self.url,self.mode,cancel=self.cancel)
+            if self.scope is not None:
+                fields=suggest_fields(page.html,page.url,self.scope,self.cancel)
+                pagination=detect_pagination(page.html,page.url,self.cancel)
+                if not self.cancel.is_set():
+                    self.suggestions.emit((self.scope,fields,pagination))
+                return
             report=analyze_website(page.html,page.url,self.cancel)
             if not self.cancel.is_set():
                 report["fetch_method"]=page.method
                 report["status_code"]=page.status_code
+                self.captured.emit(page)
                 self.result.emit(report)
         except InterruptedError:
             self.failed.emit("Stopped")
@@ -37,6 +49,8 @@ class WebsiteAnalysisTab(QWidget):
         self.thread=None
         self.worker=None
         self.report=None
+        self.page=None
+        self.pending_suggestions=None
         layout=QVBoxLayout(self)
         layout.addWidget(QLabel("Analyse the URL and fetch method above. Suggestions are heuristic; no links are followed automatically."))
         bar=QHBoxLayout()
@@ -71,6 +85,15 @@ class WebsiteAnalysisTab(QWidget):
         self.apply.setEnabled(False)
         self.apply.clicked.connect(self.apply_container)
         layout.addWidget(self.apply)
+        row=QHBoxLayout()
+        self.detect=QPushButton('Detect Fields in Selected Container')
+        self.detect_single=QPushButton('Detect Single-page Fields / Pagination')
+        self.detect.clicked.connect(lambda:self.start_detection(False))
+        self.detect_single.clicked.connect(lambda:self.start_detection(True))
+        for b in (self.detect,self.detect_single):
+            b.setEnabled(False)
+            row.addWidget(b)
+        layout.addLayout(row)
     def start(self,loaded):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
             self.status.setText("Another task is running")
@@ -84,16 +107,24 @@ class WebsiteAnalysisTab(QWidget):
             self.status.setText(str(exc))
             return
         self.report=None
+        self.page=None
+        self.pending_suggestions=None
+        self.detect.setEnabled(False)
+        self.detect_single.setEnabled(False)
         self.table.setRowCount(0)
         self.summary.clear()
         self.examples.clear()
         self.apply.setEnabled(False)
         self.status.setText("Analysing website...")
         self.worker=AnalysisWorker(url,self.main.mode.currentText(),page)
+        self.launch_worker()
+    def launch_worker(self):
         self.thread=QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.result.connect(self.show_report)
+        self.worker.captured.connect(self.store_page)
+        self.worker.suggestions.connect(self.store_suggestions)
         self.worker.failed.connect(self.status.setText)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
@@ -103,6 +134,26 @@ class WebsiteAnalysisTab(QWidget):
         self.loaded.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.thread.start()
+    @Slot(object)
+    def store_page(self,page):
+        self.page=page
+    @Slot(object)
+    def store_suggestions(self,result):
+        self.pending_suggestions=result
+    def start_detection(self,single):
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None or self.page is None:
+            return
+        row=self.table.currentRow()
+        if not single and not 0<=row<len(self.report['candidates']):
+            return
+        scope='' if single else self.report['candidates'][row]['selector']
+        self.pending_suggestions=None
+        self.worker=AnalysisWorker(self.page.url,self.page.method,self.page,scope)
+        self.status.setText('Detecting fields and pagination...')
+        self.detect.setEnabled(False)
+        self.detect_single.setEnabled(False)
+        self.apply.setEnabled(False)
+        self.launch_worker()
     @Slot(object)
     def show_report(self,report):
         self.report=report
@@ -118,6 +169,8 @@ class WebsiteAnalysisTab(QWidget):
         row=self.table.currentRow()
         valid=self.report is not None and 0<=row<len(self.report["candidates"])
         self.apply.setEnabled(valid and self.thread is None)
+        self.detect.setEnabled(valid and self.page is not None and self.thread is None)
+        self.detect_single.setEnabled(self.page is not None and self.thread is None)
         self.examples.setPlainText("\n".join(self.report["candidates"][row]["examples"]) if valid else "")
     def apply_container(self):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
@@ -143,3 +196,8 @@ class WebsiteAnalysisTab(QWidget):
         self.loaded.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.details()
+        if self.pending_suggestions is not None:
+            scope,fields,pagination=self.pending_suggestions
+            self.pending_suggestions=None
+            self.status.setText(f'Detected {len(fields)} fields and {len(pagination)} pagination candidates')
+            SuggestionsDialog(self.main,self.report,scope,fields,pagination,self).exec()
