@@ -1,0 +1,145 @@
+"""Automatic analysis is isolated from extraction and runs off the GUI thread."""
+from threading import Event
+from PySide6.QtCore import QObject,QThread,Signal,Slot
+from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QPlainTextEdit,
+    QTableWidget,QTableWidgetItem,QAbstractItemView,QHeaderView,QMessageBox)
+from universal_scraper_builder.core.fetch import fetch,validate_url
+from universal_scraper_builder.core.website_analysis import analyze_website
+
+class AnalysisWorker(QObject):
+    result=Signal(object)
+    failed=Signal(str)
+    finished=Signal()
+    def __init__(self,url,mode,page=None):
+        super().__init__()
+        self.url,self.mode,self.page=url,mode,page
+        self.cancel=Event()
+    @Slot()
+    def run(self):
+        try:
+            page=self.page or fetch(self.url,self.mode,cancel=self.cancel)
+            report=analyze_website(page.html,page.url,self.cancel)
+            if not self.cancel.is_set():
+                report["fetch_method"]=page.method
+                report["status_code"]=page.status_code
+                self.result.emit(report)
+        except InterruptedError:
+            self.failed.emit("Stopped")
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            self.finished.emit()
+
+class WebsiteAnalysisTab(QWidget):
+    def __init__(self,main):
+        super().__init__(main)
+        self.main=main
+        self.thread=None
+        self.worker=None
+        self.report=None
+        layout=QVBoxLayout(self)
+        layout.addWidget(QLabel("Analyse the URL and fetch method above. Suggestions are heuristic; no links are followed automatically."))
+        bar=QHBoxLayout()
+        self.scan=QPushButton("Analyse Website")
+        self.loaded=QPushButton("Analyse Loaded HTML")
+        self.stop_btn=QPushButton("Stop")
+        self.stop_btn.setEnabled(False)
+        self.scan.clicked.connect(lambda:self.start(False))
+        self.loaded.clicked.connect(lambda:self.start(True))
+        self.stop_btn.clicked.connect(self.stop)
+        for b in (self.scan,self.loaded,self.stop_btn):
+            bar.addWidget(b)
+        layout.addLayout(bar)
+        self.status=QLabel("Ready")
+        layout.addWidget(self.status)
+        self.summary=QPlainTextEdit()
+        self.summary.setReadOnly(True)
+        layout.addWidget(self.summary,1)
+        layout.addWidget(QLabel("Repeated record candidates — ranked by structural and content evidence"))
+        self.table=QTableWidget(0,6)
+        self.table.setHorizontalHeaderLabels(["CSS selector","Matches","Score / 100","Structure %","Links %","Images %"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch)
+        self.table.itemSelectionChanged.connect(self.details)
+        layout.addWidget(self.table,2)
+        self.examples=QPlainTextEdit()
+        self.examples.setReadOnly(True)
+        layout.addWidget(self.examples,1)
+        self.apply=QPushButton("Use Selected Record Container")
+        self.apply.setEnabled(False)
+        self.apply.clicked.connect(self.apply_container)
+        layout.addWidget(self.apply)
+    def start(self,loaded):
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
+            self.status.setText("Another task is running")
+            return
+        try:
+            url=validate_url(self.main.url.text())
+            page=self.main.current_page if loaded else None
+            if loaded and page is None:
+                raise ValueError("Analyse a URL first to load HTML")
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.report=None
+        self.table.setRowCount(0)
+        self.summary.clear()
+        self.examples.clear()
+        self.apply.setEnabled(False)
+        self.status.setText("Analysing website...")
+        self.worker=AnalysisWorker(url,self.main.mode.currentText(),page)
+        self.thread=QThread(self)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.result.connect(self.show_report)
+        self.worker.failed.connect(self.status.setText)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self.done)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.scan.setEnabled(False)
+        self.loaded.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.thread.start()
+    @Slot(object)
+    def show_report(self,report):
+        self.report=report
+        self.summary.setPlainText("\n".join([f"URL: {report['url']}",f"Hostname: {report['hostname']}",f"Title: {report['title']}",f"Page type: {report['page_type']}",f"Fetch: {report['fetch_method']} | HTTP: {report['status_code']}",f"HTML characters: {report['html_chars']:,}",f"Internal links: {report['internal_links']} | External links: {report['external_links']}",f"Images: {report['images']} | Forms: {report['forms']} | Scripts: {report['scripts']}", "Headings: "+" | ".join(report["headings"]), *report["warnings"]]))
+        self.table.setRowCount(len(report["candidates"]))
+        for i,c in enumerate(report["candidates"]):
+            for j,k in enumerate(("selector","count","score","structure_consistency","link_coverage","image_coverage")):
+                self.table.setItem(i,j,QTableWidgetItem(str(c[k])))
+        self.status.setText(f"Analysis complete: {len(report['candidates'])} candidates")
+        if self.table.rowCount():
+            self.table.selectRow(0)
+    def details(self):
+        row=self.table.currentRow()
+        valid=self.report is not None and 0<=row<len(self.report["candidates"])
+        self.apply.setEnabled(valid and self.thread is None)
+        self.examples.setPlainText("\n".join(self.report["candidates"][row]["examples"]) if valid else "")
+    def apply_container(self):
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
+            return
+        row=self.table.currentRow()
+        if self.report is None or not 0<=row<len(self.report["candidates"]):
+            return
+        if self.main.url.text().strip()!=self.report["url"]:
+            if QMessageBox.question(self,"Different URL","Use the analyzed page URL and selected container in the current editor?")!=QMessageBox.Yes:
+                return
+            self.main.url.setText(self.report["url"])
+        self.main.mode.setCurrentText(self.report["fetch_method"])
+        self.main.set_record_container(self.report["candidates"][row]["selector"])
+        self.main.tabs.setCurrentIndex(1)
+    def stop(self):
+        if self.worker is not None:
+            self.worker.cancel.set()
+    @Slot()
+    def done(self):
+        self.worker=None
+        self.thread=None
+        self.scan.setEnabled(True)
+        self.loaded.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        self.details()

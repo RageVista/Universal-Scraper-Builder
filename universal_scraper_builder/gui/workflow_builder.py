@@ -427,7 +427,7 @@ class WorkflowBuilder(QWidget):
             QMessageBox.warning(self, "Workflow", str(exc))
 
     def run(self):
-        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None:
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.website_analysis.thread is not None:
             return
         if self.editing_id:
             self.status.setText("Update Stage Rules before running.")

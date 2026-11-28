@@ -164,7 +164,7 @@ class NavigationTab(QWidget):
         self.start(1, 'actions', steps, variables)
 
     def start(self, limit, mode='next', steps=None, variables=None):
-        if self.thread is not None or self.main.thread is not None or self.main.workflow_builder.thread is not None:
+        if self.thread is not None or self.main.thread is not None or self.main.workflow_builder.thread is not None or self.main.website_analysis.thread is not None:
             self.activity.appendPlainText("Another task is running.")
             return
         self.snapshots.clear()

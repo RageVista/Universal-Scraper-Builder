@@ -25,6 +25,7 @@ from .validation_dialog import ValidationDialog
 from .field_rules_dialog import FieldRulesDialog
 from .workflow_results import WorkflowResults
 from .navigation_tab import NavigationTab
+from .website_analysis_tab import WebsiteAnalysisTab
 
 LOG = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ class ComboWheelGuard(QObject):
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P5")
+        self.setWindowTitle("Universal Scraper Builder — P6")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -114,6 +115,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.workflow_results, "Workflow Results")
         self.navigation = NavigationTab(self)
         self.tabs.addTab(self.navigation, "Browser Navigation")
+        self.website_analysis = WebsiteAnalysisTab(self)
+        self.tabs.addTab(self.website_analysis, "Automatic Website Analysis")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
@@ -539,6 +542,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _start(self, task):
+        if self.website_analysis.thread is not None:
+            self.log('Website analysis is running')
+            return
         if self.navigation.thread is not None:
             self.log('Browser navigation is running')
             return
@@ -634,7 +640,7 @@ class MainWindow(QMainWindow):
             return
         try:
             config = self.current_config()
-            if self.thread is not None or self.workflow_builder.thread is not None or self.navigation.thread is not None:
+            if self.thread is not None or self.workflow_builder.thread is not None or self.navigation.thread is not None or self.website_analysis.thread is not None:
                 self.log("A task is already running")
                 return
             if not self.approve_preview_python(config.selectors):
@@ -739,6 +745,10 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "Scraper Builder", msg)
 
     def closeEvent(self, event):
+        if self.website_analysis.thread is not None:
+            self.website_analysis.stop()
+            event.ignore()
+            return
         if self.navigation.thread is not None:
             self.navigation.stop()
             event.ignore()
