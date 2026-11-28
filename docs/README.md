@@ -1,0 +1,35 @@
+# Development documentation
+
+This section records why features were built, how to reproduce tests, and what was actually observed. It is intended for contributors as well as users.
+
+## Roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| [P1](phases/P01-foundation.md) | Application foundation | Implemented |
+| [P2](phases/P02-visual-selector.md) | Visual selector builder | Implemented |
+| [P3](phases/P03-workflows.md) | Multi-stage workflows | Implemented |
+| [P4](phases/P04-extraction.md) | Advanced extraction and transformations | Implemented |
+| [P5](phases/P05-navigation.md) | Browser navigation | Tested milestone |
+| [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
+| P7 | Advanced debugging and diagnostics | Planned |
+| P8 | External application integration | Planned |
+| P9 | GUI improvements and settings | Planned |
+| P10 | Release and executable packaging | Planned |
+
+![Roadmap](images/roadmap.svg)
+
+## How to read the records
+
+- [Testing methodology](testing-methodology.md): repeatable test protocol and evidence conventions.
+- [P6 release validation](releases/P06-validation.md): actual regression counts, functional results and known defects/fixes.
+- P1–P4 guides are retrospective feature descriptions and reproducible test plans; original per-phase test counts/screenshots were not recovered for this documentation update. Do not interpret expected results as historical proof.
+- P5 and P6 include recorded user-run observations. Diagrams are newly authored illustrations, not captured application screenshots.
+
+## Planned P7 work
+
+Central diagnostics, HTTP inspection, HTML snapshot comparison, failed-selector analysis, alternate selectors, missing fields, retry/recovery, execution timeline, performance statistics and diagnostic export. These are plans, not shipped features.
+
+## Maintaining this documentation
+
+Every new phase should add or update its phase guide and a dated validation record. Include the tested commit, environment, commands, test IDs, expected vs actual, failures and fixes, remaining limitations, and evidence references. Use redacted screenshots when available. Never publish credentials, cookies, private paths, personal identifiers or private website content. Mark unexecuted tests as pending.
