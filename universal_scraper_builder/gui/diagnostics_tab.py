@@ -29,6 +29,9 @@ class DiagnosticsTab(QWidget):
         tools=QPushButton('HTML Snapshots / Selector Diagnostics')
         tools.clicked.connect(self.open_inspection)
         layout.addWidget(tools)
+        timeline=QPushButton("Workflow Timeline")
+        timeline.clicked.connect(self.open_timeline)
+        layout.addWidget(timeline)
         self.summary=QLabel()
         layout.addWidget(self.summary)
         self.table=QTableWidget(0,7)
@@ -92,3 +95,7 @@ class DiagnosticsTab(QWidget):
     def open_inspection(self):
         from .inspection_dialog import InspectionDialog
         InspectionDialog(self.main,self.snapshots,self).exec()
+
+    def open_timeline(self):
+        from .timeline_dialog import TimelineDialog
+        TimelineDialog(self).exec()

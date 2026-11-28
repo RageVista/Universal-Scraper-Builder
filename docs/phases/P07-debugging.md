@@ -1,6 +1,6 @@
 # P7 — Advanced debugging and diagnostics
 
-Development branch: feature/advanced-debugging. Status: P7.1–P7.6 implemented; validation records below.
+Development branch: feature/advanced-debugging. Status: P7.1–P7.8 implemented; validation records below.
 
 ## Roadmap
 
@@ -12,8 +12,8 @@ Development branch: feature/advanced-debugging. Status: P7.1–P7.6 implemented;
 | P7.4 | Failed selector diagnostics | Functional tests passed |
 | P7.5 | Alternative selectors | Implemented, test pending |
 | P7.6 | Missing field investigation | Implemented, test pending |
-| P7.7 | Retry and recovery | Planned |
-| P7.8 | Workflow timeline | Planned |
+| P7.7 | Retry and recovery | Implemented, test pending |
+| P7.8 | Workflow timeline | Implemented, test pending |
 | P7.9 | Performance statistics | Planned |
 | P7.10 | Diagnostic report export | Planned |
 
@@ -92,3 +92,46 @@ Expected regression total: 114 (106 + eight). Results pending. No new runtime te
 ### P7.5 selector ranking defect
 
 Tester reported 114 tests run in 5.664 seconds, one failure: test_price_repair returned bare selector p instead of a price_color selector. Coverage and semantic scores tied, so the shorter selector won. Prefer constrained selectors over bare tags when evidence and measured results tie, both during candidate selection and final ranking. Added regression cases for a tied score and unrelated paragraphs. Expected suite count: 116; retest pending.
+
+
+## P7.7–P7.8 — Retry and workflow timeline
+
+Tester confirmed 116 regression tests passed at baseline commit 35514b15bb5236c011ee345f33e981b7a0c04897. Tests B, D and M–R remain individually unconfirmed.
+
+Retry applies only to workflow URL fetches in Requests mode. A transient timeout, connection error (excluding SSL errors), or HTTP 500/502/503/504 without Retry-After permits one extra attempt after a one-second cancellation-aware wait and the existing stage throttle. No retry for 404, 429, Selenium, extraction errors or browser actions. A successful retry does not duplicate records; exhausted failures use existing error handling. This is automatic, not a persisted or exported workflow setting. Standalone analysis and generated scripts are unchanged.
+
+```mermaid
+flowchart TD
+ A[Workflow URL fetch] --> B{Success?}
+ B -->|Yes| C[Extract once]
+ B -->|No| D{Transient Requests error?}
+ D -->|No| E[Existing error handling]
+ D -->|Yes| F[Wait and throttle]
+ F --> G{Cancelled?}
+ G -->|Yes| H[Stop]
+ G -->|No| I[One retry]
+ I -->|Success| C
+ I -->|Failure| E
+```
+
+Diagnostics → Workflow Timeline shows the latest 2000 events across runs, including run start/end, stage starts, worker status, retries and progress. Filter, copy selected JSON, clear or close. Elapsed milliseconds are relative to each run; slot numbers are zero-based. Events are process-local, not a persistent audit log. URL credentials and queries are redacted; paths and user-defined stage names may still be sensitive. Browser action internals are not traced. The modal dialog is for reviewing history (or observing an already-running workflow), not starting another workflow.
+
+```mermaid
+flowchart LR
+ A[Workflow runner] --> B[Stage / worker / retry events]
+ B --> C[Locked bounded history]
+ C --> D[GUI polling]
+ D --> E[Filter / copy / clear]
+```
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P7-S | Run a normal Books workflow; open Timeline | Started, stage and worker events, completed; existing result counts unchanged |
+| P7-T | Run workflow against local 404 fixture URL | One failed fetch, no retry; completed with errors |
+| P7-U | Run against a controlled server returning 503 once then 200 (no Retry-After) | Retry waiting, Retry fetching, Recovered; one extracted page |
+| P7-V | Server always returns 503 without Retry-After | Two attempts, Retry failed, completed with errors |
+| P7-W | Stop during retry wait | No second fetch if cancellation occurs before retry begins; stopped |
+| P7-X | Filter timeline by Recovered, copy selected JSON, clear and close | Correct event, redacted URL, empty history after clear |
+| P7-Y | Run Selenium workflow | Stage/worker events, no automatic retry |
+
+Regression command: `python -m unittest discover -s tests -v`. Expected 125 tests (116 + nine). New tests and GUI validation have not been executed at commit time.

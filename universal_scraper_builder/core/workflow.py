@@ -80,6 +80,23 @@ def validate_stages(stages):
 
 def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, monitor=lambda event: None, resume=None, waiting=lambda b: None):
     """Bounded parallel inputs; sequential pagination and deterministic record order."""
+    from .timeline import Timeline
+    timeline = Timeline()
+    original_monitor = monitor
+    def monitor(event):
+        timeline.emit(event)
+        original_monitor(event)
+    timeline.emit({"kind": "run", "status": "Started"})
+    try:
+        report = _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting)
+    except Exception as exc:
+        timeline.emit({"kind": "run", "status": "Error", "error_type": type(exc).__name__})
+        raise
+    timeline.emit({"kind": "run", "status": report["status"]})
+    return report
+
+def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting):
+    from .recovery import fetch_with_recovery
     from .fetch import fetch, validate_url
     from .analyzer import page_result
     from .workflow_navigation import stage_browser_pages
@@ -177,7 +194,10 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, mo
                          "input":index+1, "page":page_index+1})
                 progress(f"{stage.name}: input {index+1}/{len(jobs)}, page {page_index+1}: {url}")
                 try:
-                    page = fetcher(url, stage.config.fetch_mode, cancel=cancel)
+                    def retry_notice(status, error_type):
+                        monitor({"kind":"worker", "slot":slot, "status":status, "url":url,
+                                 "input":index+1, "page":page_index+1, "error_type":error_type})
+                    page = fetch_with_recovery(fetcher, url, stage.config.fetch_mode, cancel, throttle, retry_notice)
                     if cancel.is_set():
                         break
                     result = page_result(page.html, page.url, stage.config.selectors, stage.config.record_container)
