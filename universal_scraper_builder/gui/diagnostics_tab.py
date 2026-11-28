@@ -8,6 +8,8 @@ from universal_scraper_builder.core.fetch import fetch_events,clear_fetch_events
 class DiagnosticsTab(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
+        self.main=parent
+        self.snapshots={}
         self.rows=[]
         self.signature=None
         layout=QVBoxLayout(self)
@@ -24,6 +26,9 @@ class DiagnosticsTab(QWidget):
             b.clicked.connect(callback)
             bar.addWidget(b)
         layout.addLayout(bar)
+        tools=QPushButton('HTML Snapshots / Selector Diagnostics')
+        tools.clicked.connect(self.open_inspection)
+        layout.addWidget(tools)
         self.summary=QLabel()
         layout.addWidget(self.summary)
         self.table=QTableWidget(0,7)
@@ -84,3 +89,6 @@ class DiagnosticsTab(QWidget):
     def copy_details(self):
         if self.details.toPlainText():
             QApplication.clipboard().setText(self.details.toPlainText())
+    def open_inspection(self):
+        from .inspection_dialog import InspectionDialog
+        InspectionDialog(self.main,self.snapshots,self).exec()

@@ -1,6 +1,6 @@
 # P7 — Advanced debugging and diagnostics
 
-Development branch: feature/advanced-debugging. Status: P7.1–P7.2 implemented, awaiting tester validation.
+Development branch: feature/advanced-debugging. Status: P7.1–P7.4 implemented; partial P7.1–P7.2 validation recorded below.
 
 ## Roadmap
 
@@ -8,8 +8,8 @@ Development branch: feature/advanced-debugging. Status: P7.1–P7.2 implemented,
 |---|---|---|
 | P7.1 | Central Diagnostics tab | Implemented, test pending |
 | P7.2 | HTTP request/response inspection | Implemented, test pending |
-| P7.3 | HTML snapshot comparison | Planned |
-| P7.4 | Failed selector diagnostics | Planned |
+| P7.3 | HTML snapshot comparison | Implemented, test pending |
+| P7.4 | Failed selector diagnostics | Implemented, test pending |
 | P7.5 | Alternative selectors | Planned |
 | P7.6 | Missing field investigation | Planned |
 | P7.7 | Retry and recovery | Planned |
@@ -49,4 +49,21 @@ python -m http.server 8765 --bind 127.0.0.1 --directory tests/fixtures
 | P7-E | Load saved Requests suggested workflow and run | Fetch history shows directory/detail requests; existing result counts unchanged |
 | P7-F | Analyse Books with Selenium | Success, mode selenium, HTTP unavailable, HTML size shown |
 
-Actual results: pending. Do not mark as passed until observed. No new runtime validation performed at commit time.
+Actual results: A, C, E and F confirmed by tester screenshots. B and D and the 98-test regression count remain unconfirmed. E used three directory pages and five detail inputs: 65 records, zero errors, eight successful HTTP 200 fetch events. F used the local search fixture with Selenium: 5262 ms, 794 HTML characters, status unavailable, query redacted. No new runtime validation performed at commit time.
+
+## P7.3–P7.4 — Snapshot comparison and selector diagnostics
+
+Open Diagnostics → HTML Snapshots / Selector Diagnostics. Choose the loaded-page source (HTML Inspector or Automatic Website Analysis). Capture A, close the dialog, analyse another page, reopen and capture B. Compare A / B. Snapshots persist in memory across dialog closures, not application restarts. Compare line-level changes and tag counts; this is not a semantic DOM diff. Bounds: 2 million characters per snapshot, 4000 lines per side, 2000 displayed changed lines, 500 characters per displayed line. Raw HTML may contain sensitive content; no automatic export.
+
+Inspect Current Rules uses current Selector Builder rules and the selected loaded page, with the current record container. It reports primary and fallback candidates independently, missing explicit attributes, empty values, zero matches, invalid selectors, and populated record coverage. It does not execute transformations, validations or custom Python, and does not simulate fallback precedence. Sample limits: 100 records, 100 fields, 20 candidates per field.
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P7-G | Analyse local diagnostics_a.html using Requests; capture A; analyse diagnostics_b.html; capture B; compare | Not identical, added/removed lines, article counts 2 → 3 |
+| P7-H | Capture same page into A and B; compare | Identical true |
+| P7-I | Capture Books catalogue Requests then Selenium | Differences if rendered HTML differs; tag counts shown |
+| P7-J | Load diagnostics_a.html; set container article.card; name h2/text, price .price/text, link a/href; inspect | Name 2/2, price 1/2 with one empty, link 1/2 with one missing attribute |
+| P7-K | Add .absent/text, div[/text, a/title rules | Zero matches, invalid selector, missing attribute |
+| P7-L | Clear snapshots, close/reopen | Slots empty |
+
+Regression expectation: 104 tests (six new). All P7.3–P7.4 tests pending.
