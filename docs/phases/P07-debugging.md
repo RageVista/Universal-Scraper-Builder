@@ -88,3 +88,7 @@ Open Diagnostics → HTML Snapshots / Selector Diagnostics → Investigate Missi
 | P7-R | Add unknown field #absent/text | No unsupported arbitrary repair |
 
 Expected regression total: 114 (106 + eight). Results pending. No new runtime tests run at commit time.
+
+### P7.5 selector ranking defect
+
+Tester reported 114 tests run in 5.664 seconds, one failure: test_price_repair returned bare selector p instead of a price_color selector. Coverage and semantic scores tied, so the shorter selector won. Prefer constrained selectors over bare tags when evidence and measured results tie, both during candidate selection and final ranking. Added regression cases for a tied score and unrelated paragraphs. Expected suite count: 116; retest pending.

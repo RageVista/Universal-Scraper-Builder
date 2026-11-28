@@ -17,6 +17,10 @@ ATTRS=("text","title","href","src","alt","data-src","data-original","data-full",
 def _tokens(value):
     return {s for s in re.findall(r"[a-z]+",str(value).lower()) if len(s)>2}
 
+def _specificity(selector):
+    """Prefer stable class/id/attribute or structural constraints over bare tags."""
+    return int(bool(re.search(r"[.#\[>+~]",selector) or " " in selector))
+
 def _matches(root,selector,grouped):
     return [root] if grouped and selector==":scope" else root.select(selector)
 
@@ -125,7 +129,7 @@ def investigate_fields(html,url,rules,container="",cancel=None):
                             continue
                         add(candidate,a,"Field semantics / class-name evidence",score)
         ranked=[]
-        for (selector,attribute),(evidence,score) in sorted(proposals.items(),key=lambda x:(-x[1][1],len(x[0][0]),x[0]))[:80]:
+        for (selector,attribute),(evidence,score) in sorted(proposals.items(),key=lambda x:(-x[1][1],-_specificity(x[0][0]),len(x[0][0]),x[0]))[:80]:
             check_cancel(cancel)
             try:
                 values,_,ambiguous=_evaluate(scope,selector,attribute,field,url,kind,grouped,cancel)
@@ -143,7 +147,7 @@ def investigate_fields(html,url,rules,container="",cancel=None):
                 "after":sum(bool(v) for v in values),"total":len(scope),"recovered":recovered,
                 "changed":changed,"ambiguous":ambiguous,"evidence":evidence,"score":score,
                 "example":next((v for v in values if v),"")})
-        ranked.sort(key=lambda x:(-x["recovered"],x["changed"],x["ambiguous"],-x["score"],len(x["selector"]),x["selector"]))
+        ranked.sort(key=lambda x:(-x["recovered"],x["changed"],x["ambiguous"],-x["score"],-_specificity(x["selector"]),len(x["selector"]),x["selector"]))
         recommendations.extend(ranked[:5])
     return {"status":"OK","fields":fields,"candidates":recommendations,
             "truncated":len(html)>MAX_HTML or len(roots_all)>MAX_RECORDS or len(rules)>100}

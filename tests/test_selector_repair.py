@@ -35,3 +35,17 @@ class SelectorRepairTests(unittest.TestCase):
     def test_no_custom_python(self):
         r=investigate_fields(HTML,URL,{"name":{"selector":"h2","transformations":[{"op":"custom_python","code":"raise RuntimeError()"}]}},"article")
         self.assertEqual(r["fields"][0]["populated"],2)
+
+    def test_specific_price_selector_outranks_bare_tag(self):
+        r=investigate_fields(HTML,URL,{"price":{"selector":".old-price","attribute":"text","value_type":"text"}},"article")
+        selectors=[c["selector"] for c in r["candidates"]]
+        self.assertIn(".price_color",selectors)
+        self.assertIn("p",selectors)
+        self.assertLess(selectors.index(".price_color"),selectors.index("p"))
+    def test_price_selector_with_unrelated_paragraphs(self):
+        html=HTML.replace('<h2>A</h2>','<h2>A</h2><p>Unrelated description</p>')
+        r=investigate_fields(html,URL,{"price":{"selector":".old-price","attribute":"text","value_type":"text"}},"article")
+        c=r["candidates"][0]
+        self.assertIn("price_color",c["selector"])
+        self.assertEqual(c["ambiguous"],0)
+        self.assertEqual(c["after"],2)
