@@ -4,6 +4,8 @@ from threading import Event
 from PySide6.QtCore import QObject,QThread,Signal,Slot
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QPlainTextEdit,QTableWidget,QTableWidgetItem,QHeaderView,QComboBox,QMessageBox)
 from universal_scraper_builder.core.html_diagnostics import make_snapshot,compare_snapshots,inspect_selectors
+from universal_scraper_builder.core.selector_repair import investigate_fields
+from .repair_dialog import RepairDialog
 
 class InspectWorker(QObject):
     result=Signal(object)
@@ -44,6 +46,11 @@ class InspectionDialog(QDialog):
             bar.addWidget(button)
             self.buttons.append(button)
         layout.addLayout(bar)
+        repair=QPushButton('Investigate Missing Fields / Recommend Repairs')
+        repair.clicked.connect(self.investigate)
+        self.buttons.append(repair)
+        layout.addWidget(repair)
+        self._repair_result=None
         self.info=QLabel()
         self.info.setWordWrap(True)
         layout.addWidget(self.info)
@@ -97,6 +104,24 @@ class InspectionDialog(QDialog):
             self.status.setText(str(exc))
             return
         self.start(inspect_selectors,(page.html,page.url,rules,container),self.show_inspection)
+    def investigate(self):
+        page=self.page()
+        if page is None:
+            self.status.setText('Analyse a page first.')
+            return
+        try:
+            self._repair_rules=self.main.collect_rules()
+            container=self.main.container.text().strip() if self.main.extraction_mode.currentIndex()==1 else ''
+            if self.main.extraction_mode.currentIndex()==1 and not container:
+                raise ValueError('Set a record container first.')
+        except Exception as exc:
+            self.status.setText(str(exc))
+            return
+        self._repair_result=None
+        self.start(investigate_fields,(page.html,page.url,self._repair_rules,container),self.store_repair)
+    @Slot(object)
+    def store_repair(self,result):
+        self._repair_result=result
     def start(self,fn,args,callback):
         if self.thread is not None:
             return
@@ -148,7 +173,15 @@ class InspectionDialog(QDialog):
         self.stop.setEnabled(False)
         if self._close_pending:
             self._close_pending=False
+            self._repair_result=None
             super().reject()
+        elif self._repair_result is not None:
+            report=self._repair_result
+            self._repair_result=None
+            self.status.setText('Missing-field investigation complete')
+            if RepairDialog(self.main,report,self._repair_rules,self).exec()==QDialog.Accepted:
+                self.main.tabs.setCurrentIndex(1)
+                super().accept()
     def reject(self):
         if self.thread is not None:
             self._close_pending=True

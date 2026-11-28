@@ -1,6 +1,6 @@
 # P7 — Advanced debugging and diagnostics
 
-Development branch: feature/advanced-debugging. Status: P7.1–P7.4 implemented; partial P7.1–P7.2 validation recorded below.
+Development branch: feature/advanced-debugging. Status: P7.1–P7.6 implemented; validation records below.
 
 ## Roadmap
 
@@ -8,10 +8,10 @@ Development branch: feature/advanced-debugging. Status: P7.1–P7.4 implemented;
 |---|---|---|
 | P7.1 | Central Diagnostics tab | Implemented, test pending |
 | P7.2 | HTTP request/response inspection | Implemented, test pending |
-| P7.3 | HTML snapshot comparison | Implemented, test pending |
-| P7.4 | Failed selector diagnostics | Implemented, test pending |
-| P7.5 | Alternative selectors | Planned |
-| P7.6 | Missing field investigation | Planned |
+| P7.3 | HTML snapshot comparison | Functional tests passed |
+| P7.4 | Failed selector diagnostics | Functional tests passed |
+| P7.5 | Alternative selectors | Implemented, test pending |
+| P7.6 | Missing field investigation | Implemented, test pending |
 | P7.7 | Retry and recovery | Planned |
 | P7.8 | Workflow timeline | Planned |
 | P7.9 | Performance statistics | Planned |
@@ -66,8 +66,25 @@ Inspect Current Rules uses current Selector Builder rules and the selected loade
 | P7-K | Add .absent/text, div[/text, a/title rules | Zero matches, invalid selector, missing attribute |
 | P7-L | Clear snapshots, close/reopen | Slots empty |
 
-Regression expectation: 104 tests (six new). All P7.3–P7.4 tests pending.
+Regression expectation: 104 tests (six new). Tester reported all functional tests completed. G/H reported passed; I–L confirmed by screenshots. Requests 51,274 chars vs Selenium 50,989; removed 27, added 17, unchanged 1,208, modified blocks 8, not truncated; article count 20 on both. J/K: name 2/2, price 1/2 (one empty), link 1/2 (one missing attribute), missing zero matches, malformed div[, missing title two missing attributes. L shows empty slots. Close defect retested successfully. Regression count still unconfirmed.
 
 ### Inspection dialog close defect
 
 Tester reported that the inspection window could not be closed. The worker completion method was named `done`, overriding Qt's `QDialog.done(int)` closing method. Rename the worker slot to `finish_inspection` and defer closing until the active worker finishes if Close, Escape or the title-bar X is used during inspection. Snapshots remain in memory. Added two offscreen Qt regression tests; expected suite total 106 (runtime retest pending).
+
+## P7.5–P7.6 — Missing fields and candidate repairs
+
+Open Diagnostics → HTML Snapshots / Selector Diagnostics → Investigate Missing Fields / Recommend Repairs. The engine checks raw primary and fallback values per sampled record, identifies missing record numbers and reasons, and ranks evidence-supported alternatives that recover missing values without losing previously populated records. Existing-value changes and ambiguous multi-matches are reported; review them explicitly. It does not execute transformations, validations or custom code. Candidate coverage is not semantic proof. Only configured fields are considered; next_page is not repaired automatically. At most 100 records, 100 fields, five seed roots, 350 nodes per seed, 80 evaluated candidates per field and five recommendations per field. Apply Selected Replacement changes the current editor selector and attribute after confirmation; other rule settings remain intact. It does not save a config or workflow automatically. Re-test with the actual extraction pipeline.
+
+![Repair flow](../images/selector-repair.svg)
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P7-M | Load diagnostics_repair.html; container article.card; price .old-price/text/text; investigate | 0/3 → 3/3 price_color candidate |
+| P7-N | Add image_url img/src/url; investigate | img/data-src candidate, 0/3 → 3/3 |
+| P7-O | Select price candidate, apply, confirm; Test Loaded Page | Price populated on all three records |
+| P7-P | Repeat for image_url; test | Three resolved image URLs (references only) |
+| P7-Q | Load diagnostics_a.html, container article.card, name h2/text, price .price/text, link a/href/url | Missing record 2 for price and link, correct reasons |
+| P7-R | Add unknown field #absent/text | No unsupported arbitrary repair |
+
+Expected regression total: 114 (106 + eight). Results pending. No new runtime tests run at commit time.
