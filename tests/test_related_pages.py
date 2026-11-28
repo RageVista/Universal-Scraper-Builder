@@ -2,7 +2,7 @@ import unittest
 from threading import Event
 from unittest.mock import Mock
 from universal_scraper_builder.core.fetch import FetchedPage
-from universal_scraper_builder.core.related_pages import related_pages,sample_workflow
+from universal_scraper_builder.core.related_pages import related_pages,sample_workflow,url_pattern
 from universal_scraper_builder.core.workflow import validate_stages
 
 class RelatedPagesTests(unittest.TestCase):
@@ -32,3 +32,13 @@ class RelatedPagesTests(unittest.TestCase):
         cancel.set()
         with self.assertRaises(InterruptedError):
             related_pages(self.page(),"article.card",cancel)
+
+    def test_url_pattern_normalization(self):
+        self.assertEqual(url_pattern("https://example.org/catalogue/book-0/index.html"),"/catalogue/{item}/index.html")
+        self.assertEqual(url_pattern("https://example.org/catalogue/book-1/index.html"),"/catalogue/{item}/index.html")
+        self.assertEqual(url_pattern("https://example.org/products/123"),"/products/{id}")
+        self.assertEqual(url_pattern("https://example.org/catalogue/book-0/indexXhtml"),"/catalogue/book-0/indexXhtml")
+
+    def test_direct_files_excluded(self):
+        p=FetchedPage("https://example.org/",'<article><h3><a href="/image.jpg">A</a></h3></article><article><h3><a href="/document.pdf">B</a></h3></article>',200,"requests")
+        self.assertEqual(related_pages(p,"article")["groups"],[])

@@ -17,8 +17,8 @@ def origin(url):
 
 def url_pattern(url):
     path=urlparse(url).path
-    path=re.sub(r"/[^/]+(?=/index\\.html$)","/{item}",path)
-    path=re.sub(r"(?<=/)\\d+(?=/|$)","{id}",path)
+    path=re.sub(r"/[^/]+(?=/index\.html$)","/{item}",path)
+    path=re.sub(r"(?<=/)\d+(?=/|$)","{id}",path)
     return path
 
 def related_pages(page,container,cancel=None):
@@ -37,7 +37,7 @@ def related_pages(page,container,cancel=None):
                     parsed=urlparse(target)
                     if parsed.username or parsed.password or origin(target)!=origin(page.url) or target==urldefrag(page.url)[0]:
                         continue
-                    if re.search(r"\\.(?:jpg|jpeg|png|gif|webp|pdf|zip|mp4)$",parsed.path,re.I):
+                    if re.search(r"\.(?:jpg|jpeg|png|gif|webp|pdf|zip|mp4)$",parsed.path,re.I):
                         continue
                 except (ValueError,TypeError):
                     continue
