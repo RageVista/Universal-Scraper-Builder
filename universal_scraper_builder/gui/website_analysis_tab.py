@@ -7,22 +7,32 @@ from universal_scraper_builder.core.fetch import fetch,validate_url
 from universal_scraper_builder.core.website_analysis import analyze_website
 from universal_scraper_builder.core.field_discovery import suggest_fields,detect_pagination
 from .suggestions_dialog import SuggestionsDialog
+from .discovery_dialog import DiscoveryDialog
+from universal_scraper_builder.core.media_discovery import detect_search_forms,discover_media
 
 class AnalysisWorker(QObject):
     result=Signal(object)
     failed=Signal(str)
     captured=Signal(object)
     suggestions=Signal(object)
+    discovery=Signal(object)
     finished=Signal()
-    def __init__(self,url,mode,page=None,scope=None):
+    def __init__(self,url,mode,page=None,scope=None,discover=False):
         super().__init__()
         self.url,self.mode,self.page=url,mode,page
         self.cancel=Event()
         self.scope=scope
+        self.discover=discover
     @Slot()
     def run(self):
         try:
             page=self.page or fetch(self.url,self.mode,cancel=self.cancel)
+            if self.discover:
+                forms=detect_search_forms(page.html,page.url,self.cancel)
+                media=discover_media(page.html,page.url,self.scope or '',self.cancel)
+                if not self.cancel.is_set():
+                    self.discovery.emit((forms,media))
+                return
             if self.scope is not None:
                 fields=suggest_fields(page.html,page.url,self.scope,self.cancel)
                 pagination=detect_pagination(page.html,page.url,self.cancel)
@@ -51,6 +61,7 @@ class WebsiteAnalysisTab(QWidget):
         self.report=None
         self.page=None
         self.pending_suggestions=None
+        self.pending_discovery=None
         layout=QVBoxLayout(self)
         layout.addWidget(QLabel("Analyse the URL and fetch method above. Suggestions are heuristic; no links are followed automatically."))
         bar=QHBoxLayout()
@@ -94,6 +105,10 @@ class WebsiteAnalysisTab(QWidget):
             b.setEnabled(False)
             row.addWidget(b)
         layout.addLayout(row)
+        self.discover=QPushButton('Detect Search Forms / Images / Galleries')
+        self.discover.setEnabled(False)
+        self.discover.clicked.connect(self.start_discovery)
+        layout.addWidget(self.discover)
     def start(self,loaded):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
             self.status.setText("Another task is running")
@@ -125,6 +140,8 @@ class WebsiteAnalysisTab(QWidget):
         self.worker.result.connect(self.show_report)
         self.worker.captured.connect(self.store_page)
         self.worker.suggestions.connect(self.store_suggestions)
+        self.worker.discovery.connect(self.store_discovery)
+        self.discover.setEnabled(False)
         self.worker.failed.connect(self.status.setText)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
@@ -140,6 +157,19 @@ class WebsiteAnalysisTab(QWidget):
     @Slot(object)
     def store_suggestions(self,result):
         self.pending_suggestions=result
+    @Slot(object)
+    def store_discovery(self,result):
+        self.pending_discovery=result
+    def start_discovery(self):
+        if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None or self.page is None:
+            return
+        self.pending_discovery=None
+        self.worker=AnalysisWorker(self.page.url,self.page.method,self.page,scope='',discover=True)
+        self.status.setText('Detecting search forms and media references...')
+        self.detect.setEnabled(False)
+        self.detect_single.setEnabled(False)
+        self.apply.setEnabled(False)
+        self.launch_worker()
     def start_detection(self,single):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None or self.page is None:
             return
@@ -171,6 +201,7 @@ class WebsiteAnalysisTab(QWidget):
         self.apply.setEnabled(valid and self.thread is None)
         self.detect.setEnabled(valid and self.page is not None and self.thread is None)
         self.detect_single.setEnabled(self.page is not None and self.thread is None)
+        self.discover.setEnabled(self.page is not None and self.thread is None)
         self.examples.setPlainText("\n".join(self.report["candidates"][row]["examples"]) if valid else "")
     def apply_container(self):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.workflow_builder.thread is not None:
@@ -201,3 +232,8 @@ class WebsiteAnalysisTab(QWidget):
             self.pending_suggestions=None
             self.status.setText(f'Detected {len(fields)} fields and {len(pagination)} pagination candidates')
             SuggestionsDialog(self.main,self.report,scope,fields,pagination,self).exec()
+        if self.pending_discovery is not None:
+            forms,media=self.pending_discovery
+            self.pending_discovery=None
+            self.status.setText(f'Detected {len(forms)} search forms and {len(media)} media candidate groups')
+            DiscoveryDialog(self.main,self.report,forms,media,self).exec()

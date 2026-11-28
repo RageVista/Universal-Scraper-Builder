@@ -14,7 +14,7 @@ def css_candidates(node, root):
     out=[]
     if node.get("id"):
         out.append("#"+escape(str(node["id"])))
-    classes=[str(c) for c in node.get("class",[]) if str(c).lower() not in GENERIC and not re.search(r"\d",str(c))]
+    classes=[str(c) for c in node.get("class",[]) if str(c).lower() not in GENERIC | {"one","two","three","four","five","zero","instock","outofstock","in-stock","out-of-stock","disabled","loading"} and not re.search(r"\d",str(c))]
     for cls in classes[:4]:
         out.append(tag+"."+escape(cls))
         out.append("."+escape(cls))
