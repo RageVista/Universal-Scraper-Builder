@@ -2,6 +2,47 @@
 from dataclasses import dataclass
 from urllib.parse import urlparse
 import requests
+from collections import deque
+from threading import Lock
+from time import monotonic
+from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
+
+# Bounded, process-local history. No response bodies or sensitive header values.
+_FETCH_EVENTS=deque(maxlen=500)
+_FETCH_LOCK=Lock()
+_FETCH_SEQUENCE=0
+_SAFE_HEADERS={'content-type','content-length','content-encoding','cache-control','retry-after','date','server'}
+
+def diagnostic_url(url):
+    try:
+        p=urlsplit(str(url))
+        host=p.hostname or ''
+        if ':' in host:
+            host='['+host+']'
+        if p.port:
+            host+=':'+str(p.port)
+        return urlunsplit((p.scheme,host,p.path,'[redacted]' if p.query else '', ''))
+    except ValueError:
+        return '[invalid URL]'
+
+def diagnostic_headers(headers):
+    return {str(k):str(v)[:500] for k,v in headers.items() if str(k).lower() in _SAFE_HEADERS}
+
+def record_fetch_event(event):
+    global _FETCH_SEQUENCE
+    with _FETCH_LOCK:
+        _FETCH_SEQUENCE+=1
+        _FETCH_EVENTS.append(dict(event,sequence=_FETCH_SEQUENCE))
+
+def fetch_events():
+    from copy import deepcopy
+    with _FETCH_LOCK:
+        return deepcopy(list(_FETCH_EVENTS))
+
+def clear_fetch_events():
+    with _FETCH_LOCK:
+        _FETCH_EVENTS.clear()
 
 @dataclass
 class FetchedPage:
@@ -31,6 +72,21 @@ def decode_html(response):
 
 
 def fetch(url: str, mode: str = "requests", timeout: int = 25, cancel=None) -> FetchedPage:
+    started=monotonic()
+    event={"timestamp":datetime.now(timezone.utc).isoformat(timespec="seconds"),"requested_url":diagnostic_url(url),"final_url":"","method":mode,"status_code":None,"outcome":"error","duration_ms":0,"html_chars":None,"body_bytes":None,"request_headers":{},"response_headers":{},"redirects":[],"error_type":""}
+    try:
+        result=_fetch_impl(url,mode,timeout,cancel,event)
+        event.update(final_url=diagnostic_url(result.url),status_code=result.status_code,html_chars=len(result.html),outcome="success")
+        return result
+    except Exception as exc:
+        event["error_type"]=type(exc).__name__
+        event["outcome"]="cancelled" if isinstance(exc,InterruptedError) else "error"
+        raise
+    finally:
+        event["duration_ms"]=round((monotonic()-started)*1000)
+        record_fetch_event(event)
+
+def _fetch_impl(url,mode,timeout,cancel,event):
     url = validate_url(url)
     if cancel is not None and cancel.is_set():
         raise InterruptedError("Cancelled")
@@ -38,6 +94,10 @@ def fetch(url: str, mode: str = "requests", timeout: int = 25, cancel=None) -> F
         with requests.Session() as session:
             session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; UniversalScraperBuilder/0.1)"})
             response = session.get(url, timeout=timeout)
+            event.update(final_url=diagnostic_url(response.url),status_code=response.status_code,
+                         body_bytes=len(response.content),request_headers=diagnostic_headers(response.request.headers),
+                         response_headers=diagnostic_headers(response.headers),
+                         redirects=[{"status_code":h.status_code,"url":diagnostic_url(h.url)} for h in response.history])
             response.raise_for_status()
             result = FetchedPage(response.url, decode_html(response), response.status_code, mode)
     elif mode == "selenium":

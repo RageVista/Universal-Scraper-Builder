@@ -26,6 +26,7 @@ from .field_rules_dialog import FieldRulesDialog
 from .workflow_results import WorkflowResults
 from .navigation_tab import NavigationTab
 from .website_analysis_tab import WebsiteAnalysisTab
+from .diagnostics_tab import DiagnosticsTab
 
 LOG = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ class ComboWheelGuard(QObject):
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P6")
+        self.setWindowTitle("Universal Scraper Builder — P7")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -117,6 +118,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.navigation, "Browser Navigation")
         self.website_analysis = WebsiteAnalysisTab(self)
         self.tabs.addTab(self.website_analysis, "Automatic Website Analysis")
+        self.diagnostics=DiagnosticsTab(self)
+        self.tabs.addTab(self.diagnostics,"Diagnostics")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 

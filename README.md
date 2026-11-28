@@ -15,6 +15,7 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 - [P5 — Browser navigation](docs/phases/P05-navigation.md)
 - [P6 — Automatic analysis and verification](docs/phases/P06-automatic-analysis.md)
 - [Release validation record](docs/releases/P06-validation.md)
+- [P7 — Advanced debugging (in development)](docs/phases/P07-debugging.md)
 
 ## Setup (Windows PowerShell)
 
