@@ -67,3 +67,7 @@ Inspect Current Rules uses current Selector Builder rules and the selected loade
 | P7-L | Clear snapshots, close/reopen | Slots empty |
 
 Regression expectation: 104 tests (six new). All P7.3–P7.4 tests pending.
+
+### Inspection dialog close defect
+
+Tester reported that the inspection window could not be closed. The worker completion method was named `done`, overriding Qt's `QDialog.done(int)` closing method. Rename the worker slot to `finish_inspection` and defer closing until the active worker finishes if Close, Escape or the title-bar X is used during inspection. Snapshots remain in memory. Added two offscreen Qt regression tests; expected suite total 106 (runtime retest pending).

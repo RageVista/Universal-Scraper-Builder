@@ -28,6 +28,7 @@ class InspectionDialog(QDialog):
         self.main,self.snapshots=main,snapshots
         self.thread=None
         self.worker=None
+        self._close_pending=False
         self.setWindowTitle("HTML snapshots / selector diagnostics")
         self.resize(1120,740)
         layout=QVBoxLayout(self)
@@ -107,7 +108,7 @@ class InspectionDialog(QDialog):
         self.worker.failed.connect(self.status.setText)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
-        self.thread.finished.connect(self.done)
+        self.thread.finished.connect(self.finish_inspection)
         self.thread.finished.connect(self.thread.deleteLater)
         for b in self.buttons:
             b.setEnabled(False)
@@ -139,20 +140,25 @@ class InspectionDialog(QDialog):
         if self.worker is not None:
             self.worker.cancel.set()
     @Slot()
-    def done(self):
+    def finish_inspection(self):
+        # Do not override QDialog.done(int), which accept/reject use to close.
         self.thread=self.worker=None
         for b in self.buttons:
             b.setEnabled(True)
         self.stop.setEnabled(False)
+        if self._close_pending:
+            self._close_pending=False
+            super().reject()
     def reject(self):
         if self.thread is not None:
+            self._close_pending=True
             self.cancel()
-            self.status.setText("Stopping; close after inspection finishes.")
+            self.status.setText("Stopping; window will close when inspection finishes.")
             return
         super().reject()
     def closeEvent(self,event):
         if self.thread is not None:
-            self.cancel()
+            self.reject()
             event.ignore()
         else:
             super().closeEvent(event)
