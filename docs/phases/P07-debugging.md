@@ -98,7 +98,7 @@ Tester reported 114 tests run in 5.664 seconds, one failure: test_price_repair r
 
 Tester confirmed 116 regression tests passed at baseline commit 35514b15bb5236c011ee345f33e981b7a0c04897. Tests B, D and M–R remain individually unconfirmed.
 
-Retry applies only to workflow URL fetches in Requests mode. A transient timeout, connection error (excluding SSL errors), or HTTP 500/502/503/504 without Retry-After permits one extra attempt after a one-second cancellation-aware wait and the existing stage throttle. No retry for 404, 429, Selenium, extraction errors or browser actions. A successful retry does not duplicate records; exhausted failures use existing error handling. This is automatic, not a persisted or exported workflow setting. Standalone analysis and generated scripts are unchanged.
+Retry applies only to workflow URL fetches in Requests mode. A transient timeout, connection error (excluding SSL errors), or HTTP 500/502/503/504 without Retry-After permits one extra attempt after a one-second cancellation-aware wait and the existing stage throttle. No retry for 404, 429, Selenium, extraction errors or browser actions. A successful retry does not duplicate records; exhausted failures use existing error handling. This is automatic, not a persisted or exported workflow setting. Standalone analysis is unchanged. Exported workflows use the same recovery and timeline runtime, without the GUI.
 
 ```mermaid
 flowchart TD
@@ -135,3 +135,8 @@ flowchart LR
 | P7-Y | Run Selenium workflow | Stage/worker events, no automatic retry |
 
 Regression command: `python -m unittest discover -s tests -v`. Expected 125 tests (116 + nine). New tests and GUI validation have not been executed at commit time.
+
+
+### P7.7–P7.8 export regression
+
+Tester reported 125 tests in 2.676 seconds, seven errors (118 passed), including all nine new recovery/timeline tests passing. All seven errors originated from the standalone export dependency allowlist: Unsupported relative import: timeline. Include recovery and timeline before workflow in the shared export module list for both standalone and modular exports. Added an exported recovery execution and modular dependency regression test. Expected total: 126; execution pending.

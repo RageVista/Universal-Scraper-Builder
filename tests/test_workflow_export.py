@@ -52,3 +52,28 @@ class WorkflowExportTests(unittest.TestCase):
                                     cwd=p, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("--workers", result.stdout)
+
+    def test_export_recovery_dependencies(self):
+        import requests
+        from unittest.mock import patch
+        ns = {"__name__": "export_test"}
+        exec(generate_workflow_script(self.stages()), ns)
+        stages = ns["stages_from_data"](ns["CONFIG"])
+        calls = []
+        def fake(url, mode, cancel):
+            calls.append(url)
+            if len(calls) == 1:
+                raise requests.Timeout()
+            html = '<article><a href="/a">A</a></article>' if url.endswith("/") else "<h1>Title</h1>"
+            return ns["FetchedPage"](url, html, 200, mode)
+        with patch.object(Event, "wait", return_value=False):
+            report = ns["run_workflow"](stages, Event(), fetcher=fake)
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(any(row.get("status") == "Recovered" for row in ns["timeline_events"]()))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scraper.zip"
+            export_workflow(self.stages(), path, modular=True)
+            with zipfile.ZipFile(path) as archive:
+                self.assertIn("core/recovery.py", archive.namelist())
+                self.assertIn("core/timeline.py", archive.namelist())
