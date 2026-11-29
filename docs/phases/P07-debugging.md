@@ -15,7 +15,7 @@ Development branch: feature/advanced-debugging. Status: P7.1–P7.8 implemented;
 | P7.7 | Retry and recovery | Implemented, test pending |
 | P7.8 | Workflow timeline | Implemented, test pending |
 | P7.9 | Performance statistics | Implemented, test pending |
-| P7.10 | Diagnostic report export | Planned |
+| P7.10 | Diagnostic report export | Implemented, test pending |
 
 ## P7.1–P7.2 implementation
 
@@ -185,3 +185,32 @@ flowchart LR
 | P7-Z6 | Inspect recent duration bars and URL tooltips; close/reopen | Last ten selected fetches, durations labelled, history retained |
 
 Expected regression total: 132 (127 expected after timeline refinement + five new tests). Neither 127 nor 132 has yet been confirmed by tester for these commits. Manual tests D and M–R remain pending.
+
+
+## P7.9 validation and refinement
+
+Tester confirmed 132/132 tests passed at afe909cc85df975b3954819b2fe829028ffb7fdc. Z1 all ten checks passed. Z2 eight successful fetches, 100%, average 1070.50 ms, min 744, max 1276, estimated 0.89/s; Directory 3.926 s, Details 4.992 s. Z3 two attempts, 50% fetch success, 100% recovery. Z4 four attempts, 25% fetch success, 50% recovery. Z5 all eight checks passed. Z6 graph counts, scaling, labels, tooltips, sorted durations and Close passed; Refresh, Escape, title-bar X, reopen retention and no freezes/errors unconfirmed. Timeline URL tooltip passed; seven other visual refinement checks unconfirmed. D and M–R still pending.
+
+Refinement: grouped statistic panels, balanced table columns and static duration bars with URL-derived labels. Historical throughput remains approximate; per-run throughput and dedicated stage chart deferred. New Workflow and Clear All Stages reset the editor and results with a confirmation, explicitly preserving saved workflows; saved snapshots detect unsaved stage changes. Validate Workflow highlights matching stage-prefixed errors. Single-root validation remains unchanged. No automatic save.
+
+## P7.10 — Diagnostic report export
+
+Diagnostics → Export Diagnostic Report. Select fetch history, timeline, performance, errors or environment and export JSON or static HTML to a local file. Report uses retained independent histories; no uploads. Privacy-first allowlists omit URLs (including paths), headers, stage names, raw HTML, arbitrary exception messages, extracted records and configuration. Environment includes Python version and OS family only. Inspect before sharing. HTML escapes data and has no scripts or external resources. Performance is calculated from the sanitised snapshots. Report does not include raw snapshots or selector investigations.
+
+```mermaid
+flowchart LR
+ A[Retained fetch and timeline histories] --> B[Allowlisted fields]
+ B --> C[Selected sections and statistics]
+ C --> D[JSON or escaped static HTML]
+```
+
+| Test | Procedure | Expected |
+|---|---|---|
+| AA1 | New Workflow from saved Books workflow, decline confirmation then accept | Cancel preserves stages; accept clears editor and results; saved Books workflow reloads |
+| AA2 | Add/edit stage, Clear All Stages | Unsaved changes warning; cancel preserves; accept clears only editor |
+| AA3 | Validate an unlinked second stage | Stage highlighted and validation error visible |
+| AA4 | Export both formats after normal and recovery runs | Counts match histories, readable HTML, no URLs/headers/stage names |
+| AA5 | Export selected sections only and empty histories | Selected sections only, zero counts, unavailable rates |
+| AA6 | Cancel save dialog; reopen dashboard and timeline | No file written; history unchanged; GUI controls and visual checks retested |
+
+Expected regression count 137 (132 + five report tests). Runtime tests pending.

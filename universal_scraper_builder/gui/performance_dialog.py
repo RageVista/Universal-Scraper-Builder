@@ -1,7 +1,7 @@
 """Performance dashboard over independent bounded diagnostic histories."""
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QComboBox,QTabWidget,
-    QWidget,QProgressBar)
+    QWidget,QProgressBar,QGridLayout,QGroupBox,QFrame)
 from PySide6.QtCore import QTimer
 from ..core.fetch import fetch_events
 from ..core.timeline import timeline_events
@@ -30,15 +30,12 @@ class PerformanceDialog(QDialog):
             b.clicked.connect(callback)
             bar.addWidget(b)
         layout.addLayout(bar)
-        self.summary=QLabel()
-        self.summary.setWordWrap(True)
-        layout.addWidget(self.summary)
+        self.metrics={}
+        layout.addWidget(self.metric_grid("Fetch statistics", [("total","Attempts"),("success","Success"),("error","Errors"),("cancelled","Cancelled"),("average_ms","Average"),("min_ms","Minimum"),("max_ms","Maximum"),("observed_fetches_per_s","Approx. historical fetches/s")],4))
         self.success=QProgressBar()
         self.success.setRange(0,100)
         layout.addWidget(self.success)
-        self.retry=QLabel()
-        self.retry.setWordWrap(True)
-        layout.addWidget(self.retry)
+        layout.addWidget(self.metric_grid("Recovery — all workflow modes", [("retry_attempts","Retries"),("recovered","Recovered"),("retry_failed","Failed retries"),("recovery_rate","Resolved recovery rate")],4))
         tabs=QTabWidget()
         layout.addWidget(tabs,1)
         self.methods=self.make_table(["Mode","Fetches","Success","Errors","Cancelled","Avg ms","Min ms","Max ms"])
@@ -53,9 +50,11 @@ class PerformanceDialog(QDialog):
         for _ in range(10):
             row=QHBoxLayout()
             label=QLabel()
-            label.setMinimumWidth(90)
+            label.setMinimumWidth(240)
+            label.setMaximumWidth(320)
             progress=QProgressBar()
             progress.setRange(0,1000)
+            progress.setStyleSheet("QProgressBar {border:1px solid palette(mid); text-align:center;} QProgressBar::chunk {background:#6395c4;}")
             row.addWidget(label)
             row.addWidget(progress,1)
             graph_layout.addLayout(row)
@@ -69,13 +68,33 @@ class PerformanceDialog(QDialog):
         self.timer.start(1000)
         self.refresh()
 
+    def metric_grid(self,title,fields,columns):
+        group=QGroupBox(title)
+        grid=QGridLayout(group)
+        for i,(key,label) in enumerate(fields):
+            panel=QFrame()
+            panel.setFrameShape(QFrame.StyledPanel)
+            box=QVBoxLayout(panel)
+            box.addWidget(QLabel(label))
+            value=QLabel("—")
+            font=value.font()
+            font.setPointSize(font.pointSize()+3)
+            font.setBold(True)
+            value.setFont(font)
+            box.addWidget(value)
+            self.metrics[key]=value
+            grid.addWidget(panel,i//columns,i%columns)
+        return group
+
     def make_table(self,headers):
         table=QTableWidget(0,len(headers))
         table.setHorizontalHeaderLabels(headers)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        table.horizontalHeader().setStretchLastSection(True)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        if "URL" in headers:
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+            table.horizontalHeader().setSectionResizeMode(headers.index("URL"),QHeaderView.Stretch)
         return table
 
     def populate(self,table,rows):
@@ -96,11 +115,11 @@ class PerformanceDialog(QDialog):
         self.signature=sig
         selected=[r for r in fetches if mode=="All" or r.get("method")==mode]
         s=performance_summary(selected,timeline)
-        self.summary.setText(f"Fetch attempts: {s['total']} | Success: {s['success']} | Errors: {s['error']} | Cancelled: {s['cancelled']} | Success rate: {fmt(s['success_rate'],'%')}\n"
-                             f"Average: {fmt(s['average_ms'],' ms')} | Min: {fmt(s['min_ms'],' ms')} | Max: {fmt(s['max_ms'],' ms')} | Approx. observed fetches/s: {fmt(s['observed_fetches_per_s'])}")
+        for key,label in self.metrics.items():
+            value=s[key]
+            label.setText(fmt(value," ms" if key.endswith("_ms") else "%" if key=="recovery_rate" else "") if isinstance(value,float) or value is None or key.endswith("_ms") else str(value))
         self.success.setValue(round(s["success_rate"] or 0))
         self.success.setFormat(fmt(s["success_rate"],"%")+" successful fetch attempts")
-        self.retry.setText(f"All workflow modes (independent history): Retry attempts: {s['retry_attempts']} | Recovered: {s['recovered']} | Failed retries: {s['retry_failed']} | Recovery rate among resolved retries: {fmt(s['recovery_rate'],'%')}")
         self.populate(self.methods,[(m,v["total"],v["success"],v["error"],v["cancelled"],fmt(v["average_ms"]),fmt(v["min_ms"]),fmt(v["max_ms"])) for m,v in s["methods"].items()])
         self.populate(self.slowest,[(r.get("method",""),r.get("outcome",""),r["duration_ms"],r.get("requested_url","")) for r in s["slowest"]])
         self.populate(self.stages,[(r["run_id"][:8],r["name"],f"{r['duration_ms']/1000:.3f}",r["status"],f"{r['done']}/{r['total']}") for r in s["stages"]])
@@ -112,7 +131,11 @@ class PerformanceDialog(QDialog):
             progress.setVisible(visible)
             if visible:
                 r=recent[i]
-                label.setText(str(r.get("method","")))
+                from urllib.parse import urlsplit
+                url=r.get("requested_url","")
+                name=urlsplit(url).path.rsplit("/",1)[-1] or urlsplit(url).netloc or url
+                label.setText(str(r.get("method",""))+" | "+name[:35])
+                label.setToolTip(url)
                 progress.setValue(round(1000*r["duration_ms"]/maximum))
                 progress.setFormat(f"{r['duration_ms']} ms")
                 progress.setToolTip(r.get("requested_url",""))

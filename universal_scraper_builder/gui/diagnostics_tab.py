@@ -35,6 +35,9 @@ class DiagnosticsTab(QWidget):
         performance=QPushButton("Performance Statistics")
         performance.clicked.connect(self.open_performance)
         layout.addWidget(performance)
+        report=QPushButton("Export Diagnostic Report")
+        report.clicked.connect(self.open_report)
+        layout.addWidget(report)
         self.summary=QLabel()
         layout.addWidget(self.summary)
         self.table=QTableWidget(0,7)
@@ -106,3 +109,7 @@ class DiagnosticsTab(QWidget):
     def open_performance(self):
         from .performance_dialog import PerformanceDialog
         PerformanceDialog(self).exec()
+
+    def open_report(self):
+        from .diagnostic_report_dialog import DiagnosticReportDialog
+        DiagnosticReportDialog(self).exec()

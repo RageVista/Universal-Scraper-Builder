@@ -46,6 +46,7 @@ class WorkflowBuilder(QWidget):
         super().__init__(main)
         self.main = main
         self.stages = []
+        self.saved_snapshot = None
         self.editing_id = None
         self.thread = None
         self.worker = None
@@ -59,7 +60,7 @@ class WorkflowBuilder(QWidget):
         saved.addWidget(QLabel("Workflow:"))
         saved.addWidget(self.workflow_name, 1)
         saved.addWidget(self.saved, 1)
-        for label, action in [("Save Workflow", self.save_workflow), ("Load Workflow", self.load_workflow)]:
+        for label, action in [("New Workflow", self.new_workflow), ("Clear All Stages", self.clear_stages), ("Save Workflow", self.save_workflow), ("Load Workflow", self.load_workflow)]:
             button = QPushButton(label)
             button.clicked.connect(action)
             saved.addWidget(button)
@@ -400,6 +401,43 @@ class WorkflowBuilder(QWidget):
     def validate(self):
         errors = validate_stages(self.stages)
         self.status.setText("\n".join(errors) if errors else "Workflow configuration valid. Ready to run.")
+        from PySide6.QtGui import QColor
+        for i,s in enumerate(self.stages):
+            messages=[e for e in errors if e.startswith((s.name.strip() or "(unnamed)") + ":")]
+            for j in range(self.table.columnCount()):
+                item=self.table.item(i,j)
+                item.setBackground(QColor("#ffe4e6") if messages else QColor(Qt.transparent))
+                item.setToolTip("\n".join(messages) if messages else item.text())
+
+    def confirm_replace(self, title):
+        if self.thread is not None or self.editing_id is not None:
+            return False
+        dirty = bool(self.stages) and self.saved_snapshot != (self.workflow_name.text().strip(), self.stages)
+        message = "Discard unsaved workflow changes?" if dirty else "Clear or replace the current editor stages? Saved workflows are not deleted."
+        return not self.stages or QMessageBox.question(self,title,message,QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
+
+    def clear_stages(self):
+        if not self.confirm_replace("Clear all stages"):
+            return
+        self.stages.clear()
+        self.saved_snapshot = None
+        self.report = None
+        self.main.workflow_results.clear()
+        self.worker_table.setRowCount(0)
+        self.progress_bar.setRange(0,1)
+        self.progress_bar.setValue(0)
+        self.progress_label.setText("No workflow running")
+        self.elapsed.setText("Elapsed: 0.0 s")
+        self.activity.clear()
+        self.refresh()
+        self.status.setText("Editor cleared. Saved workflows are unchanged.")
+        return True
+
+    def new_workflow(self):
+        if self.clear_stages():
+            self.workflow_name.setText("")
+            self.workflow_name.setFocus()
+            self.status.setText("New workflow: enter a name and add the first stage.")
 
     def refresh_saved(self):
         self.saved.clear()
@@ -414,6 +452,7 @@ class WorkflowBuilder(QWidget):
             self.main.store.save_workflow(name, self.stages)
             self.refresh_saved()
             self.saved.setCurrentText(name)
+            self.saved_snapshot = (name, deepcopy(self.stages))
             self.status.setText("Saved workflow: " + name)
         except Exception as exc:
             QMessageBox.warning(self, "Workflow", str(exc))
@@ -421,11 +460,15 @@ class WorkflowBuilder(QWidget):
     def load_workflow(self):
         if self.thread is not None or not self.saved.currentText():
             return
-        if self.stages and QMessageBox.question(self, "Load workflow", "Replace current stages?") != QMessageBox.Yes:
+        if not self.confirm_replace("Load workflow"):
+            return
+        if self.editing_id:
+            return
             return
         try:
             self.stages = self.main.store.load_workflow(self.saved.currentText())
             self.workflow_name.setText(self.saved.currentText())
+            self.saved_snapshot = (self.workflow_name.text().strip(), deepcopy(self.stages))
             self.editing_id = None
             self.refresh()
             self.status.setText("Workflow loaded.")
