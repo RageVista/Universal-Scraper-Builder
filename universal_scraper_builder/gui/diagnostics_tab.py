@@ -32,6 +32,9 @@ class DiagnosticsTab(QWidget):
         timeline=QPushButton("Workflow Timeline")
         timeline.clicked.connect(self.open_timeline)
         layout.addWidget(timeline)
+        performance=QPushButton("Performance Statistics")
+        performance.clicked.connect(self.open_performance)
+        layout.addWidget(performance)
         self.summary=QLabel()
         layout.addWidget(self.summary)
         self.table=QTableWidget(0,7)
@@ -99,3 +102,7 @@ class DiagnosticsTab(QWidget):
     def open_timeline(self):
         from .timeline_dialog import TimelineDialog
         TimelineDialog(self).exec()
+
+    def open_performance(self):
+        from .performance_dialog import PerformanceDialog
+        PerformanceDialog(self).exec()

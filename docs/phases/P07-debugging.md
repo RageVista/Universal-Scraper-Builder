@@ -14,7 +14,7 @@ Development branch: feature/advanced-debugging. Status: P7.1–P7.8 implemented;
 | P7.6 | Missing field investigation | Implemented, test pending |
 | P7.7 | Retry and recovery | Implemented, test pending |
 | P7.8 | Workflow timeline | Implemented, test pending |
-| P7.9 | Performance statistics | Planned |
+| P7.9 | Performance statistics | Implemented, test pending |
 | P7.10 | Diagnostic report export | Planned |
 
 ## P7.1–P7.2 implementation
@@ -161,3 +161,27 @@ D and M–R remain pending.
 Stage context and stage completion events are recorded without adding stage completion events to the existing workflow monitor callback. Display uses abbreviated run ID, seconds, one-based worker numbers, progress counts, status colours and full-value tooltips. Clipboard JSON retains full run ID, raw milliseconds and zero-based slot. Stage completion adds one timeline row per stage; previous expected row counts therefore increase. Retest X and S after updating. Expected suite: 127 tests; not executed at commit time.
 
 Recovery fixture procedure: start the local recovery server on 127.0.0.1:8766; use a single Requests stage with title/h1/text and one input/page/worker. Reset counters before /recover.html (503 then 200); /always-fail.html always returns 503. For cancellation set request start delay to 10 seconds and stop before the retry starts. Use Run Full Workflow, not verification.
+
+
+## P7.9 — Performance statistics
+
+Diagnostics → Performance Statistics reads the retained fetch and timeline histories. No network calls, new dependencies, or changes to exported workflow runtime. Fetch totals count attempts, including failed first attempts that later recover. Success rate uses all retained attempts, including cancellations. Durations include all outcomes. Requests/Selenium mode filter affects fetch metrics only. Stage and recovery statistics use the independent timeline history across all modes. Recovery rate is recovered / (recovered + failed retries); cancelled or unresolved retries are excluded. Stage duration pairs start/end events by run and stage ID; incomplete pairs are omitted. Approximate observed fetches/s uses earliest recorded start to latest estimated end (second-resolution timestamps, includes idle time and overlap); not instantaneous throughput. Recent duration bars scale to the longest of the last ten selected fetches. Histories can be cleared separately, are bounded, and are not necessarily aligned. Worker utilisation is deferred because worker status timestamps do not accurately separate active network time from throttling and extraction.
+
+```mermaid
+flowchart LR
+ A[Fetch history: 500 attempts] --> C[Fetch counts and timings]
+ B[Timeline: 2000 events] --> D[Retries and paired stages]
+ C --> E[Performance dialog]
+ D --> E
+```
+
+| ID | Procedure | Expected |
+|---|---|---|
+| P7-Z1 | Clear both histories; open dashboard | Zero counts, unavailable averages/rates, no stage rows |
+| P7-Z2 | Run Books Requests workflow, 3 directory pages + 5 details | 8 successful fetches, 100%, two completed stage rows, slowest sorted descending |
+| P7-Z3 | Reset recovery server; run recover.html with one Requests stage | 2 attempts, 1 error, 1 success, 50% fetch success; one recovered retry, 100% resolved recovery |
+| P7-Z4 | Run always-fail.html | Two more failed attempts; one failed retry; combined resolved recovery rate 50% if histories retained |
+| P7-Z5 | Run two-page Selenium workflow; select selenium then requests | Mode-filtered fetch counts/timings; all-mode recovery and stages unchanged |
+| P7-Z6 | Inspect recent duration bars and URL tooltips; close/reopen | Last ten selected fetches, durations labelled, history retained |
+
+Expected regression total: 132 (127 expected after timeline refinement + five new tests). Neither 127 nor 132 has yet been confirmed by tester for these commits. Manual tests D and M–R remain pending.
