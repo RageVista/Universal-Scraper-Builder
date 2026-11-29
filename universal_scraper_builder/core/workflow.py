@@ -83,19 +83,24 @@ def run_workflow(stages, cancel, progress=lambda message: None, fetcher=None, mo
     from .timeline import Timeline
     timeline = Timeline()
     original_monitor = monitor
+    stage_context = {}
     def monitor(event):
-        timeline.emit(event)
+        if event["kind"] == "stage":
+            stage_context.update(name=event["name"], stage_id=event["stage_id"])
+        timeline.emit({**stage_context, **event})
         original_monitor(event)
+    def stage_finished(event):
+        timeline.emit(event)
     timeline.emit({"kind": "run", "status": "Started"})
     try:
-        report = _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting)
+        report = _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting, stage_finished)
     except Exception as exc:
         timeline.emit({"kind": "run", "status": "Error", "error_type": type(exc).__name__})
         raise
     timeline.emit({"kind": "run", "status": report["status"]})
     return report
 
-def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting):
+def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting, stage_finished):
     from .recovery import fetch_with_recovery
     from .fetch import fetch, validate_url
     from .analyzer import page_result
@@ -140,7 +145,7 @@ def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting):
         slots = min(stage.workers, len(jobs))
         if stage.navigation.get('persistent') or stage.navigation.get('manual'):
             slots = min(slots, 1)
-        monitor({"kind":"stage", "name":stage.name, "total":len(jobs), "workers":slots})
+        monitor({"kind":"stage", "name":stage.name, "stage_id":stage.id, "status":"Started", "total":len(jobs), "workers":slots})
         gate = Lock()
         next_request = 0.0
 
@@ -254,6 +259,9 @@ def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting):
             for record in records:
                 record["id"] = f"{stage.id}:{len(out)+1}"
                 out.append(record)
+        stage_finished({"kind":"stage_end","name":stage.name,"stage_id":stage.id,
+                        "status":"stopped" if cancel.is_set() else ("completed with errors" if entry["errors"] else "completed"),
+                        "done":entry["processed"],"total":len(jobs)})
         progress(f"{stage.name}: {len(out)} records, {len(entry['errors'])} errors")
     if cancel.is_set():
         report["status"] = "stopped"

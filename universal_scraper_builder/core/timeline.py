@@ -25,7 +25,7 @@ class Timeline:
 
     def emit(self, event):
         global _sequence
-        row = {key: event[key] for key in ("kind", "name", "status", "slot", "input", "page", "done", "total", "workers", "error_type") if key in event}
+        row = {key: event[key] for key in ("kind", "name", "stage_id", "status", "slot", "input", "page", "done", "total", "workers", "error_type") if key in event}
         if "url" in event:
             row["url"] = diagnostic_url(event["url"])
         with _lock:

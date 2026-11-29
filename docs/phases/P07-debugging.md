@@ -140,3 +140,24 @@ Regression command: `python -m unittest discover -s tests -v`. Expected 125 test
 ### P7.7–P7.8 export regression
 
 Tester reported 125 tests in 2.676 seconds, seven errors (118 passed), including all nine new recovery/timeline tests passing. All seven errors originated from the standalone export dependency allowlist: Unsupported relative import: timeline. Include recovery and timeline before workflow in the shared export module list for both standalone and modular exports. Added an exported recovery execution and modular dependency regression test. Expected total: 126; execution pending.
+
+
+## Functional validation — tester results
+
+At commit f1302b57ea331e12ae09a5a491adbe80d0e94085, tester reported 126/126 regression tests passed. Manual results:
+| Test | Result | Evidence |
+|---|---|---|
+| B | Passed | 404, 75 ms, 460 bytes; workflow log confirms HTTPError |
+| S | Passed (core) | 60 directory + 5 detail records, 0 errors, 24 events, 9592 ms |
+| T | Passed | One 404, no retry, 0 records, 1 error, 14 ms |
+| U | Passed (recovery) | 503 then 200, retry waiting at 14 ms, retry fetching at 1014 ms, recovered at 1035 ms, completed at 1036 ms; exact extracted field not shown for final run |
+| V | Passed (retry limit) | Two 503 responses, retry failed, worker Error, 1032 ms |
+| W | Passed | One 503, retry waiting at 14 ms, stopped at 379 ms, no second request |
+| X | Passed | Tester confirmed filtering, copy, clear, Close, Escape and title-bar X |
+| Y | Passed | Tester confirmed 40 records, zero errors, Chrome cleanup; screenshots show two Selenium fetches (5747 and 5577 ms), 11470 ms workflow, no retry |
+D and M–R remain pending.
+
+### Timeline presentation refinement
+Stage context and stage completion events are recorded without adding stage completion events to the existing workflow monitor callback. Display uses abbreviated run ID, seconds, one-based worker numbers, progress counts, status colours and full-value tooltips. Clipboard JSON retains full run ID, raw milliseconds and zero-based slot. Stage completion adds one timeline row per stage; previous expected row counts therefore increase. Retest X and S after updating. Expected suite: 127 tests; not executed at commit time.
+
+Recovery fixture procedure: start the local recovery server on 127.0.0.1:8766; use a single Requests stage with title/h1/text and one input/page/worker. Reset counters before /recover.html (503 then 200); /always-fail.html always returns 503. For cancellation set request start delay to 10 seconds and stop before the retry starts. Use Run Full Workflow, not verification.

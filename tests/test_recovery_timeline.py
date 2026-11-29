@@ -89,3 +89,14 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"],"Started")
         self.assertEqual(rows[-1]["status"],report["status"])
         self.assertTrue(any(r["kind"]=="worker" for r in rows))
+
+    def test_stage_context_and_completion(self):
+        stage=snapshot(SiteConfig("Test","https://example.org",selectors={"title":"h1"}),"Test")
+        stage.request_delay=0
+        events=[]
+        run_workflow([stage],Event(),fetcher=lambda url,mode,cancel:FetchedPage(url,"<h1>OK</h1>",200,mode),monitor=events.append)
+        rows=timeline_events()
+        self.assertTrue(all(r["stage_id"]==stage.id and r["name"]=="Test" for r in rows if r["kind"] in ("worker","progress","stage_end")))
+        end=next(r for r in rows if r["kind"]=="stage_end")
+        self.assertEqual((end["status"],end["done"],end["total"]),("completed",1,1))
+        self.assertFalse(any(e["kind"]=="stage_end" for e in events))
