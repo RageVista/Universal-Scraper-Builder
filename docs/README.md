@@ -13,7 +13,7 @@ This section records why features were built, how to reproduce tests, and what w
 | [P5](phases/P05-navigation.md) | Browser navigation | Tested milestone |
 | [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
-| P8 | External application integration | Planned |
+| [P8](phases/P08-integration.md) | External application integration | Architecture review complete |
 | P9 | GUI improvements and settings | Planned |
 | P10 | Release and executable packaging | Planned |
 

@@ -19,6 +19,8 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 
 - [P7 release validation record](docs/releases/P07-validation.md)
 
+- [P8 — External application integration (design)](docs/phases/P08-integration.md)
+
 ## Setup (Windows PowerShell)
 
 ```powershell
