@@ -1,13 +1,15 @@
 """Local mapping editor; no fetching, installation or database writes."""
 import json
+from pathlib import Path
 from copy import deepcopy
 from urllib.parse import urlsplit
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QLineEdit, QTableWidget, QTableWidgetItem, QComboBox, QPlainTextEdit,
-    QHeaderView, QAbstractItemView)
+    QHeaderView, QAbstractItemView, QFileDialog, QMessageBox)
 from ..core.integration_manifest import manifest_from_workflow, validate_manifest, dumps_manifest
 from ..core.integration_mapping import DESTINATIONS, project_records
 from ..core.integration_compatibility import assess_compatibility, format_assessment
+from ..core.integration_package import build_package, read_package
 
 class IntegrationTab(QWidget):
     def __init__(self, main):
@@ -17,7 +19,7 @@ class IntegrationTab(QWidget):
         self.source_stages = None
         self.rows = []
         layout = QVBoxLayout(self)
-        note = QLabel("Map generic catalogue fields from the current workflow. Preview only; no network requests, downloads, registration or database changes.")
+        note = QLabel("Map generic catalogue fields from the current workflow. Local draft preview/export only; no network requests, downloads, registration or database changes.")
         note.setWordWrap(True)
         layout.addWidget(note)
         top = QHBoxLayout()
@@ -42,6 +44,13 @@ class IntegrationTab(QWidget):
             button.clicked.connect(method)
             actions.addWidget(button)
         layout.addLayout(actions)
+        packages = QHBoxLayout()
+        for label, method in [("Export Integration Package", self.export_package), ("Inspect Integration Package", self.inspect_package)]:
+            button = QPushButton(label)
+            button.clicked.connect(method)
+            packages.addWidget(button)
+        packages.addStretch(1)
+        layout.addLayout(packages)
         self.status = QLabel("Load a compatible current workflow to begin.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -147,6 +156,53 @@ class IntegrationTab(QWidget):
             provenance_matches=builder.report_stage_snapshot == self.source_stages)
         self.preview.setPlainText(format_assessment(result))
         self.status.setText("Draft ready for review" if result["draft_ready"] else "Draft not ready; review compatibility checks.")
+
+    def export_package(self):
+        self.preview.clear()
+        try:
+            data = self.current_manifest()
+            builder = self.main.workflow_builder
+            matches = builder.report_stage_snapshot == self.source_stages
+            result = assess_compatibility(data, builder.report, provenance_matches=matches)
+            self.preview.setPlainText(format_assessment(result))
+            if not result["draft_ready"]:
+                raise ValueError("Draft not ready; resolve compatibility checks before export.")
+            if result["counts"]["warning"] and QMessageBox.question(
+                    self, "Review warnings", "Compatibility warnings remain. Export draft anyway?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                self.status.setText("Export cancelled.")
+                return
+            path, _ = QFileDialog.getSaveFileName(self, "Export integration draft",
+                "workflow.integration.zip", "Integration ZIP (*.zip)")
+            if not path:
+                self.status.setText("Export cancelled.")
+                return
+            # Recompute using current inputs after the modal dialog.
+            data = self.current_manifest()
+            builder = self.main.workflow_builder
+            raw = build_package(data, builder.report,
+                provenance_matches=builder.report_stage_snapshot == self.source_stages)
+            destination = Path(path)
+            if destination.suffix.lower() != ".zip":
+                destination = destination.with_name(destination.name + ".zip")
+            # Never silently overwrite, including a suffix-adjusted path.
+            with destination.open("xb") as stream:
+                stream.write(raw)
+            self.status.setText("Integration draft exported. Not installed or registered.")
+        except (ValueError, OSError) as exc:
+            self.status.setText(str(exc))
+
+    def inspect_package(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Inspect integration draft", "", "Integration ZIP (*.zip)")
+        if not path:
+            return
+        self.preview.clear()
+        try:
+            data = read_package(path)
+            self.preview.setPlainText(json.dumps(data, ensure_ascii=False, indent=2))
+            self.status.setText("Package integrity verified; producer claims are untrusted. Nothing installed.")
+        except (ValueError, OSError) as exc:
+            self.status.setText("Package rejected: " + str(exc))
 
     def clear_mapping(self):
         for _, _, combo in self.rows:

@@ -1,6 +1,6 @@
 # P8 — External application integration
 
-Status: P8.1–P8.3 complete; P8.4 implemented, validation pending.
+Status: P8.1–P8.4 complete; P8.5 implemented, validation pending.
 Baselines reviewed: Universal Scraper Builder dev `442b036cc126f794b2cf700a07ca5df097c9defd`; ImageScraper dev `a2c7e9cf787965b12275a51a6f6ac4e0ab5e9df2`. P7 regression baseline: 137 tests passed on Windows.
 
 ## Existing architecture
@@ -65,3 +65,10 @@ Integration / Export tab: Load Current Workflow, choose mappings, Preview Manife
 P8.3 regression: tester screenshot confirms 161/161 in 5.226 seconds. A–E and four F checks explicitly confirmed; tester's subsequent "all passed" interpreted as covering the three remaining F checks. New validator assesses manifest configuration, CSS syntax (existing Soup Sieve dependency), required root title/reference_urls mapping, stage mapping coverage, matching executed snapshot, record relationships, populated root values, per-stage record coverage, URL syntax and mapping warnings. Root title/reference_urls are required by this draft policy; optional missing descriptions warn. Empty stages, incomplete root records, invalid mapped URLs and failed/stopped reports block draft readiness. Missing or stale evidence is not checked, never passed. Warnings alone permit draft review. No runtime destination policy, URL reachability, actual ImageScraper compatibility or package installation is established. No export yet; future export must recompute checks. GUI button Validate Compatibility uses the existing preview area and current snapshot guard. Twelve new tests; expected total 173, pending execution.
 
 Manual checks: valid Books workflow with root title/product_name and reference_urls/product_url, optional detail mapping; validate before running (not checked), after successful run (draft ready if complete), clear mapping (not ready), change stage settings (stale snapshot blocked). Optional missing descriptions warn. No new network calls by validator.
+
+
+## P8.5 — Data-only integration draft packages
+
+P8.4 tester confirmed 26/26 manual checks and 173/173 regression tests in 4.896 seconds. New package module exports deterministic ZIP with manifest.json, package_info.json, validation.json (aggregate producer claims only), README.md and checksums.json. No raw records, executable code, cookies, credentials fields or database included; configuration text itself should be reviewed for secrets. Package reader requires exact names, rejects duplicates, extra files, oversized members, unsupported types, encryption, checksum mismatch and invalid version/schema. It reads bounded bytes into memory without extracting. Rechecks static compatibility independently; producer result claims are not authenticated or independently rerun. SHA-256 is integrity only, not signature. No network, runtime destination enforcement or external application registration. Export recomputes assessment after save dialog; warnings require confirmation; refuses overwrite and does not change saved workflows. Inspect Integration Package shows read-only metadata and manifest; does not replace active mapping. No runtime adapters yet.
+
+Manual tests: run valid Books workflow, map required root fields, export to a new ZIP, inspect same ZIP, verify five files and verified integrity, cancel export, attempt export after clear mapping, inspect malformed ZIP and confirm rejection. Expected regression total 185 (12 new tests); not yet executed.
