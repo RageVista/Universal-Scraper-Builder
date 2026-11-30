@@ -1,6 +1,6 @@
 # P8 — External application integration
 
-Status: P8.1 architecture review completed; implementation pending.
+Status: P8.1 complete; P8.2 manifest implemented, regression pending.
 Baselines reviewed: Universal Scraper Builder dev `442b036cc126f794b2cf700a07ca5df097c9defd`; ImageScraper dev `a2c7e9cf787965b12275a51a6f6ac4e0ab5e9df2`. P7 regression baseline: 137 tests passed on Windows.
 
 ## Existing architecture
@@ -44,3 +44,10 @@ Builder source fields are explicitly mapped into neutral profile/catalogue and m
 ## Test plan
 
 P8.1: confirm branch baseline, read documentation, run existing 137-test suite locally. Later increments add schema/mapping unit tests, malformed input and package safety checks, and bounded offline fixture tests. Do not call unexecuted tests passed. Existing ImageScraper dev/main remain unchanged during architecture review. No application code changes in P8.1.
+
+
+## P8.2 — Version 1 manifest
+
+The new core/integration_manifest.py module converts enabled stages to a data-only JSON manifest. It does not execute or install anything. Existing storage and standalone exports are unchanged. The first schema uses exact keys, a fixed target and version, discovery-only capability, empty reserved mapping, and a request budget. The manifest strips database IDs and unused navigation metadata; it preserves stage IDs, source links, selectors and execution settings. Unsupported features are rejected rather than silently converted. Initial rules support simple selectors, text/URL extraction and string fallback selectors only; transformations, conditions, validations, Selenium and nontrivial navigation are deferred. Start/sample URLs require the exact declared DNS hostname, HTTP(S), default port, no credentials/query/fragment. This is structural validation, not destination/DNS/redirect enforcement; no live execution is enabled. Limits: 256 KiB JSON, 10 stages, 100 fields per stage, 10 pages, 25 inputs, 5 workers, 0.5–60 seconds delay, 250 estimated attempts including one retry per possible page. Budget does not account for redirects and is not runtime enforcement. Duplicate JSON keys and unknown schema versions rejected. Explicit mapping arrives in P8.3. No GUI yet.
+
+APIs: manifest_from_workflow(name, domain, stages, description), validate_manifest(data), dumps_manifest(data), loads_manifest(text). Run python -m unittest tests.test_integration_manifest -v or discovery if tests is not a package; full suite python -m unittest discover -s tests -v. Twelve new tests: expected 149 total; execution pending.
