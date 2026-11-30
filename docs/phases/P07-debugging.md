@@ -1,21 +1,21 @@
 # P7 — Advanced debugging and diagnostics
 
-Development branch: feature/advanced-debugging. Status: P7.1–P7.8 implemented; validation records below.
+Development branch: feature/advanced-debugging. Status: P7.1–P7.10 implemented and tested; final validation is recorded below and in [the release record](../releases/P07-validation.md).
 
 ## Roadmap
 
 | Increment | Feature | Status |
 |---|---|---|
-| P7.1 | Central Diagnostics tab | Implemented, test pending |
-| P7.2 | HTTP request/response inspection | Implemented, test pending |
+| P7.1 | Central Diagnostics tab | Functional tests passed |
+| P7.2 | HTTP request/response inspection | Functional tests passed |
 | P7.3 | HTML snapshot comparison | Functional tests passed |
 | P7.4 | Failed selector diagnostics | Functional tests passed |
-| P7.5 | Alternative selectors | Implemented, test pending |
-| P7.6 | Missing field investigation | Implemented, test pending |
-| P7.7 | Retry and recovery | Implemented, test pending |
-| P7.8 | Workflow timeline | Implemented, test pending |
-| P7.9 | Performance statistics | Implemented, test pending |
-| P7.10 | Diagnostic report export | Implemented, test pending |
+| P7.5 | Alternative selectors | Functional tests passed |
+| P7.6 | Missing field investigation | Functional tests passed |
+| P7.7 | Retry and recovery | Functional tests passed |
+| P7.8 | Workflow timeline | Functional tests passed |
+| P7.9 | Performance statistics | Functional tests passed |
+| P7.10 | Diagnostic report export | Functional tests passed |
 
 ## P7.1–P7.2 implementation
 
@@ -214,3 +214,7 @@ flowchart LR
 | AA6 | Cancel save dialog; reopen dashboard and timeline | No file written; history unchanged; GUI controls and visual checks retested |
 
 Expected regression count 137 (132 + five report tests). Runtime tests pending.
+
+## Final validation — 30 November 2026
+
+All planned functional groups completed. Final regression at `e15954a31091e36a1dd0630bcc45168422706a7a`: 137 tests in 10.781 seconds, OK (tester terminal screenshot). AA1–AA6 and D/M–R completed; see [P7 validation record](../releases/P07-validation.md) for evidence distinctions and remaining limitations. Earlier pending notes above are historical checkpoints, superseded by this final record. No application code changed after the final test run.

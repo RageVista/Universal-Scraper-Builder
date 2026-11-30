@@ -12,7 +12,7 @@ This section records why features were built, how to reproduce tests, and what w
 | [P4](phases/P04-extraction.md) | Advanced extraction and transformations | Implemented |
 | [P5](phases/P05-navigation.md) | Browser navigation | Tested milestone |
 | [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
-| [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | In development |
+| [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
 | P8 | External application integration | Planned |
 | P9 | GUI improvements and settings | Planned |
 | P10 | Release and executable packaging | Planned |
@@ -21,14 +21,16 @@ This section records why features were built, how to reproduce tests, and what w
 
 ## How to read the records
 
+- [P7 release validation](releases/P07-validation.md): final regression and functional evidence, with limitations.
+
 - [Testing methodology](testing-methodology.md): repeatable test protocol and evidence conventions.
 - [P6 release validation](releases/P06-validation.md): actual regression counts, functional results and known defects/fixes.
 - P1–P4 guides are retrospective feature descriptions and reproducible test plans; original per-phase test counts/screenshots were not recovered for this documentation update. Do not interpret expected results as historical proof.
 - P5 and P6 include recorded user-run observations. Diagrams are newly authored illustrations, not captured application screenshots.
 
-## Planned P7 work
+## Completed P7 work
 
-Central diagnostics, HTTP inspection, HTML snapshot comparison, failed-selector analysis, alternate selectors, missing fields, retry/recovery, execution timeline, performance statistics and diagnostic export. These are plans, not shipped features.
+Central diagnostics, HTTP inspection, HTML snapshot comparison, failed-selector analysis, alternate selectors, missing fields, retry/recovery, execution timeline, performance statistics and diagnostic export. These features are implemented and validated; see [P7 validation](releases/P07-validation.md).
 
 ## Maintaining this documentation
 
