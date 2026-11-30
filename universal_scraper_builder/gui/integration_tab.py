@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
     QHeaderView, QAbstractItemView)
 from ..core.integration_manifest import manifest_from_workflow, validate_manifest, dumps_manifest
 from ..core.integration_mapping import DESTINATIONS, project_records
+from ..core.integration_compatibility import assess_compatibility, format_assessment
 
 class IntegrationTab(QWidget):
     def __init__(self, main):
@@ -36,7 +37,7 @@ class IntegrationTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         layout.addWidget(self.table, 2)
         actions = QHBoxLayout()
-        for label, method in [("Preview Manifest", self.preview_manifest), ("Preview Existing Results", self.preview_results), ("Clear Mapping", self.clear_mapping)]:
+        for label, method in [("Preview Manifest", self.preview_manifest), ("Preview Existing Results", self.preview_results), ("Validate Compatibility", self.validate_compatibility), ("Clear Mapping", self.clear_mapping)]:
             button = QPushButton(label)
             button.clicked.connect(method)
             actions.addWidget(button)
@@ -133,6 +134,19 @@ class IntegrationTab(QWidget):
             self.status.setText(f"{len(rows)} records projected. Review warnings; nothing imported.")
         except ValueError as exc:
             self.status.setText(str(exc))
+
+    def validate_compatibility(self):
+        self.preview.clear()
+        try:
+            data = self.current_manifest()
+        except ValueError as exc:
+            self.status.setText("Draft not ready: " + str(exc))
+            return
+        builder = self.main.workflow_builder
+        result = assess_compatibility(data, builder.report,
+            provenance_matches=builder.report_stage_snapshot == self.source_stages)
+        self.preview.setPlainText(format_assessment(result))
+        self.status.setText("Draft ready for review" if result["draft_ready"] else "Draft not ready; review compatibility checks.")
 
     def clear_mapping(self):
         for _, _, combo in self.rows:
