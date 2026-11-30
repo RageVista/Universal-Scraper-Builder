@@ -51,6 +51,7 @@ class WorkflowBuilder(QWidget):
         self.thread = None
         self.worker = None
         self.report = None
+        self.report_stage_snapshot = None
         self.edit_buttons = []
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Build ordered stages using the existing Selector Builder. Each stage keeps its own rules."))
@@ -422,6 +423,7 @@ class WorkflowBuilder(QWidget):
         self.stages.clear()
         self.saved_snapshot = None
         self.report = None
+        self.report_stage_snapshot = None
         self.main.workflow_results.clear()
         self.worker_table.setRowCount(0)
         self.progress_bar.setRange(0,1)
@@ -497,6 +499,7 @@ class WorkflowBuilder(QWidget):
                 self.status.setText(str(exc))
                 return
         self.report = None
+        self.report_stage_snapshot = None
         self.main.workflow_results.clear()
         self.activity.clear()
         self.thread = QThread(self)
@@ -558,6 +561,7 @@ class WorkflowBuilder(QWidget):
     @Slot(object)
     def show_report(self, report):
         self.report = report
+        self.report_stage_snapshot = deepcopy(self.worker.stages) if self.worker is not None else None
         self.main.workflow_results.set_report(report)
         self.status.setText("Workflow " + report["status"])
         for stage in report["stages"]:

@@ -27,6 +27,7 @@ from .workflow_results import WorkflowResults
 from .navigation_tab import NavigationTab
 from .website_analysis_tab import WebsiteAnalysisTab
 from .diagnostics_tab import DiagnosticsTab
+from .integration_tab import IntegrationTab
 
 LOG = logging.getLogger(__name__)
 
@@ -120,6 +121,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.website_analysis, "Automatic Website Analysis")
         self.diagnostics=DiagnosticsTab(self)
         self.tabs.addTab(self.diagnostics,"Diagnostics")
+        self.integration = IntegrationTab(self)
+        self.tabs.addTab(self.integration, "Integration / Export")
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 

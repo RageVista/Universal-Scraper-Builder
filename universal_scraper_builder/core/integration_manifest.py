@@ -95,8 +95,8 @@ def validate_manifest(data):
     _keys(data["capabilities"],"discovery downloads","capabilities")
     if data["capabilities"]["discovery"] is not True or data["capabilities"]["downloads"] is not False:
         raise ValueError("Only discovery capability is supported")
-    if data["mapping"]!={}:
-        raise ValueError("Field mapping is reserved for P8.3")
+    if not isinstance(data["mapping"],dict):
+        raise ValueError("Mapping must be an object")
     _keys(data["limits"],"max_requests","limits")
     _integer(data["limits"]["max_requests"],1,MAX_REQUESTS,"request budget")
     _keys(data["workflow"],"stages","workflow")
@@ -144,6 +144,8 @@ def validate_manifest(data):
         seen[sid]=rules
         # Reserve two attempts per possible page, including a retry.
         budget+=2*(1 if i==0 else s["max_inputs"])*c["max_pages"]
+    from .integration_mapping import validate_mapping
+    validate_mapping(data["mapping"],stages)
     if budget>data["limits"]["max_requests"]:
         raise ValueError("Workflow exceeds request budget")
     try:
