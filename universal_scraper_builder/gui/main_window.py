@@ -42,7 +42,7 @@ class ComboWheelGuard(QObject):
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P7")
+        self.setWindowTitle("Universal Scraper Builder — P9")
         self.resize(1320, 850)
         self.store = ConfigStore(db_path)
         self.current_page = None
@@ -100,6 +100,9 @@ class MainWindow(QMainWindow):
         source.addWidget(self.stop_btn)
 
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideNone)
+        self.tabs.setMovable(False)
         outer.addWidget(self.tabs, 1)
         self._build_inspector()
         self._build_selectors()
@@ -123,6 +126,10 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.diagnostics,"Diagnostics")
         self.integration = IntegrationTab(self)
         self.tabs.addTab(self.integration, "Integration / Export")
+        tab_help = {"HTML Inspector":"Inspect HTML and candidate CSS selectors","Selector Builder":"Configure extraction fields and selectors","Extraction Preview":"Review extracted data","Activity / Errors":"Review activity and errors","Visual Inspector":"Select elements visually","Workflow Builder":"Configure and run multi-stage workflows","Workflow Results":"Review workflow results and relationships","Browser Navigation":"Configure browser navigation","Automatic Website Analysis":"Discover website structure and suggest workflows","Diagnostics":"Inspect snapshots and execution diagnostics","Integration / Export":"Map, validate and review data-only integration drafts"}
+        for index in range(self.tabs.count()):
+            label = self.tabs.tabText(index)
+            self.tabs.setTabToolTip(index, tab_help.get(label, label))
         self.status = QLabel("Ready — discovery only; image downloading is not implemented")
         outer.addWidget(self.status)
 
@@ -157,6 +164,7 @@ class MainWindow(QMainWindow):
         self.inspected.setReadOnly(True)
         layout.addWidget(self.inspected)
         layout.addWidget(self._button("Copy selected CSS selector to clipboard", self.copy_selector))
+        self.inspector_page = page
         self.tabs.addTab(page, "HTML Inspector")
 
     def _build_selectors(self):
@@ -224,6 +232,7 @@ class MainWindow(QMainWindow):
         self.suggestion_table.cellDoubleClicked.connect(self.use_suggestion)
         layout.addWidget(QLabel("Double-click a suggested row to populate its selector:"))
         layout.addWidget(self.suggestion_table, 1)
+        self.selector_page = page
         self.tabs.addTab(page, "Selector Builder")
 
     def sync_extraction_mode(self, *_args):
@@ -610,7 +619,7 @@ class MainWindow(QMainWindow):
             parents[depth] = item
         self.log(f"Loaded {page.url} using {page.method}; {len(page.html):,} HTML chars")
         self.make_suggestions()
-        self.tabs.setCurrentIndex(1)
+        self.tabs.setCurrentWidget(self.inspector_page)
 
     def inspect_node(self, item, _column):
         self.inspected.setText(item.text(1))
@@ -707,7 +716,7 @@ class MainWindow(QMainWindow):
                 if info.get("warning"):
                     lines.append(f"{field}: {info['warning']}")
         self.preview_summary.setPlainText("\n".join(lines))
-        self.tabs.setCurrentIndex(2)
+        self.tabs.setCurrentWidget(self.selector_page)
         self.log(f"Preview: {len(results)} page(s)")
 
     def fit_preview_columns(self):
