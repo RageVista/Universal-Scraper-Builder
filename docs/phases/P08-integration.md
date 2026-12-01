@@ -1,6 +1,6 @@
 # P8 — External application integration
 
-Status: P8.1–P8.5 complete; P8.6 offline review simulation implemented, validation pending.
+Status: P8.1–P8.6 complete; P8.7 offline pipeline tests implemented, validation pending.
 Baselines reviewed: Universal Scraper Builder dev `442b036cc126f794b2cf700a07ca5df097c9defd`; ImageScraper dev `a2c7e9cf787965b12275a51a6f6ac4e0ab5e9df2`. P7 regression baseline: 137 tests passed on Windows.
 
 ## Existing architecture
@@ -77,3 +77,8 @@ Manual tests: run valid Books workflow, map required root fields, export to a ne
 ## P8.6 — Receiving-side review simulation
 
 P8.5 tester confirmed 185/185 regression tests in 5.564 seconds and 25/25 functional checks. P8.6 implements a generic catalogue review simulation inside Builder, not a deployed consumer integration. It independently invokes the bounded package inspector, reports static configuration and package hash, and produces a disabled registration preview. The pure review API accepts an optional caller-supplied inventory for exact DNS, overlapping parent/subdomain and case-insensitive name conflict checks; absence of an inventory is explicitly not checked. No live registry access, persistence, adapter installation, runtime execution, database writes or changes to ImageScraper. The GUI Review Package (Simulation) button uses no inventory and therefore reports conflicts not checked. Actual consumer compatibility remains not checked. Ten new unit tests; expected 195 total, pending execution. Manual test: select exported Books package, verify static/integrity fields, unknown inventory, disabled registration and unchanged workflow; reject invalid ZIP. P8.7 should use synthetic offline generic fixtures; no personal record collection or live integration.
+
+
+## P8.7 — Offline end-to-end pipeline verification
+
+P8.6 tester confirmed 195/195 regression tests in 5.023 seconds and 15/15 manual checks. Twelve new pipeline tests use real workflow execution and HTML extraction with an injected in-memory fetcher, two generic catalogue items and their detail pages. Requests Session.request is patched to reject network access. Tests cover exact values and parent linkage, manifest round-trip, compatibility, export/review parity using the original local report, deterministic packages across runs, cancellation before and during fetching, synthetic fetch failure, invalid mappings, caller-reported stale provenance, inventory conflicts, tampered packages, exclusion of extracted content and input immutability. The receiving review is still a simulation, not independent execution of imported rules. No actual consumer registry, database integration or network destination enforcement is tested. Expected full suite 207 tests; execution pending. No GUI changes. Run targeted tests with python -m unittest discover -s tests -p "test_integration_pipeline.py" -v, then full regression.
