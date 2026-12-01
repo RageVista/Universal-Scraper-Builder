@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
 from ..core.integration_manifest import manifest_from_workflow, validate_manifest, dumps_manifest
 from ..core.integration_mapping import DESTINATIONS, project_records
 from ..core.integration_compatibility import assess_compatibility, format_assessment
-from ..core.integration_package import build_package, read_package
+from ..core.integration_package import build_package, read_package, MAX_ARCHIVE_BYTES
+from ..core.integration_review import review_draft
 
 class IntegrationTab(QWidget):
     def __init__(self, main):
@@ -45,7 +46,7 @@ class IntegrationTab(QWidget):
             actions.addWidget(button)
         layout.addLayout(actions)
         packages = QHBoxLayout()
-        for label, method in [("Export Integration Package", self.export_package), ("Inspect Integration Package", self.inspect_package)]:
+        for label, method in [("Export Integration Package", self.export_package), ("Inspect Integration Package", self.inspect_package), ("Review Package (Simulation)", self.review_package)]:
             button = QPushButton(label)
             button.clicked.connect(method)
             packages.addWidget(button)
@@ -201,6 +202,20 @@ class IntegrationTab(QWidget):
             data = read_package(path)
             self.preview.setPlainText(json.dumps(data, ensure_ascii=False, indent=2))
             self.status.setText("Package integrity verified; producer claims are untrusted. Nothing installed.")
+        except (ValueError, OSError) as exc:
+            self.status.setText("Package rejected: " + str(exc))
+
+    def review_package(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Review draft package (simulation)", "", "Integration ZIP (*.zip)")
+        if not path:
+            return
+        self.preview.clear()
+        try:
+            with Path(path).open("rb") as stream:
+                raw = stream.read(MAX_ARCHIVE_BYTES + 1)
+            result = review_draft(raw)
+            self.preview.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
+            self.status.setText("Review only. No consumer inventory supplied; registration and execution disabled.")
         except (ValueError, OSError) as exc:
             self.status.setText("Package rejected: " + str(exc))
 

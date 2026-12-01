@@ -1,6 +1,6 @@
 # P8 — External application integration
 
-Status: P8.1–P8.4 complete; P8.5 implemented, validation pending.
+Status: P8.1–P8.5 complete; P8.6 offline review simulation implemented, validation pending.
 Baselines reviewed: Universal Scraper Builder dev `442b036cc126f794b2cf700a07ca5df097c9defd`; ImageScraper dev `a2c7e9cf787965b12275a51a6f6ac4e0ab5e9df2`. P7 regression baseline: 137 tests passed on Windows.
 
 ## Existing architecture
@@ -72,3 +72,8 @@ Manual checks: valid Books workflow with root title/product_name and reference_u
 P8.4 tester confirmed 26/26 manual checks and 173/173 regression tests in 4.896 seconds. New package module exports deterministic ZIP with manifest.json, package_info.json, validation.json (aggregate producer claims only), README.md and checksums.json. No raw records, executable code, cookies, credentials fields or database included; configuration text itself should be reviewed for secrets. Package reader requires exact names, rejects duplicates, extra files, oversized members, unsupported types, encryption, checksum mismatch and invalid version/schema. It reads bounded bytes into memory without extracting. Rechecks static compatibility independently; producer result claims are not authenticated or independently rerun. SHA-256 is integrity only, not signature. No network, runtime destination enforcement or external application registration. Export recomputes assessment after save dialog; warnings require confirmation; refuses overwrite and does not change saved workflows. Inspect Integration Package shows read-only metadata and manifest; does not replace active mapping. No runtime adapters yet.
 
 Manual tests: run valid Books workflow, map required root fields, export to a new ZIP, inspect same ZIP, verify five files and verified integrity, cancel export, attempt export after clear mapping, inspect malformed ZIP and confirm rejection. Expected regression total 185 (12 new tests); not yet executed.
+
+
+## P8.6 — Receiving-side review simulation
+
+P8.5 tester confirmed 185/185 regression tests in 5.564 seconds and 25/25 functional checks. P8.6 implements a generic catalogue review simulation inside Builder, not a deployed consumer integration. It independently invokes the bounded package inspector, reports static configuration and package hash, and produces a disabled registration preview. The pure review API accepts an optional caller-supplied inventory for exact DNS, overlapping parent/subdomain and case-insensitive name conflict checks; absence of an inventory is explicitly not checked. No live registry access, persistence, adapter installation, runtime execution, database writes or changes to ImageScraper. The GUI Review Package (Simulation) button uses no inventory and therefore reports conflicts not checked. Actual consumer compatibility remains not checked. Ten new unit tests; expected 195 total, pending execution. Manual test: select exported Books package, verify static/integrity fields, unknown inventory, disabled registration and unchanged workflow; reject invalid ZIP. P8.7 should use synthetic offline generic fixtures; no personal record collection or live integration.
