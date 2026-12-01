@@ -1,8 +1,8 @@
-# Universal Scraper Builder — P7
+# Universal Scraper Builder — P8
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** P7 — Advanced debugging and diagnostics. Final Windows regression: 137 tests passed in 10.781 seconds on 30 November 2026; planned functional checks completed.
+**Current milestone:** P8 — Portable integration drafts and offline review. User-run Windows regression: 207 tests passed in 11.109 seconds; 101 manual checks reported passed. Feature branch awaiting merge approval. Actual external consumer integration is not implemented.
 
 ## Documentation
 
@@ -19,7 +19,9 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 
 - [P7 release validation record](docs/releases/P07-validation.md)
 
-- [P8 — External application integration (design)](docs/phases/P08-integration.md)
+- [P8 — Portable integration drafts and offline review](docs/phases/P08-integration.md)
+- [P8 release validation record](docs/releases/P08-validation.md)
+- [Integration draft user guide](docs/integration-drafts.md)
 
 ## Setup (Windows PowerShell)
 

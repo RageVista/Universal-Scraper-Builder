@@ -13,13 +13,16 @@ This section records why features were built, how to reproduce tests, and what w
 | [P5](phases/P05-navigation.md) | Browser navigation | Tested milestone |
 | [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
-| [P8](phases/P08-integration.md) | External application integration | Architecture review complete |
+| [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merge pending |
 | P9 | GUI improvements and settings | Planned |
 | P10 | Release and executable packaging | Planned |
 
 ![Roadmap](images/roadmap.svg)
 
 ## How to read the records
+
+- [P8 release validation](releases/P08-validation.md): 207 user-run regression tests and 101 manual checks; offline scope only.
+- [Integration draft guide](integration-drafts.md): export, inspect and simulate receiving-side review.
 
 - [P7 release validation](releases/P07-validation.md): final regression and functional evidence, with limitations.
 
