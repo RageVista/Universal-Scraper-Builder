@@ -1,7 +1,8 @@
 """History page; explicit opening, no automatic network activity."""
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,QComboBox,
     QPushButton,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QMessageBox)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt,QTimer
+from .batch_updates import batch_updates
 from ..core.history import domain_only
 
 class HistoryTab(QWidget):
@@ -39,7 +40,11 @@ class HistoryTab(QWidget):
         self.status=QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.search.textChanged.connect(self.refresh)
+        self.search_timer=QTimer(self)
+        self.search_timer.setSingleShot(True)
+        self.search_timer.setInterval(150)
+        self.search_timer.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda _text:self.search_timer.start())
         self.filter.currentTextChanged.connect(self.refresh)
         self.refresh()
 
@@ -62,14 +67,15 @@ class HistoryTab(QWidget):
         self.entries=[r for r in rows if (mode=="All" or mode=="Favourites" and r["pinned"]
             or mode=="Workflows" and r["kind"]=="Workflow" or mode=="Websites" and r["kind"] in ("Site","Website"))
             and term in (r["label"]+" "+r["domain"]).casefold()]
-        self.table.setRowCount(len(self.entries))
-        for i,r in enumerate(self.entries):
-            values=("Yes" if r["pinned"] else "",r["label"],r["kind"],r["domain"],
-                r["accessed"][:19].replace("T"," "),r["status"],r["records"],r["errors"],
-                None if r["duration"] is None else f'{r["duration"]:.1f}')
-            for j,v in enumerate(values):
-                item=QTableWidgetItem("" if v is None else str(v))
-                self.table.setItem(i,j,item)
+        with batch_updates(self.table):
+            self.table.setRowCount(len(self.entries))
+            for i,r in enumerate(self.entries):
+                values=("Yes" if r["pinned"] else "",r["label"],r["kind"],r["domain"],
+                    r["accessed"][:19].replace("T"," "),r["status"],r["records"],r["errors"],
+                    None if r["duration"] is None else f'{r["duration"]:.1f}')
+                for j,v in enumerate(values):
+                    item=QTableWidgetItem("" if v is None else str(v))
+                    self.table.setItem(i,j,item)
         self.status.setText(f"{len(self.entries)} history entries" if self.main.history_store else "History storage unavailable.")
 
     def selected(self):

@@ -1,5 +1,9 @@
 """Read-only workflow result inspection, with bounded table display."""
 import json
+import logging
+from time import perf_counter
+from ..core.performance import parent_index, elapsed_ms
+from .batch_updates import batch_updates
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QLabel, QComboBox, QTableWidget,
     QTableWidgetItem, QPlainTextEdit, QTabWidget, QAbstractItemView, QHeaderView)
 from universal_scraper_builder.core.results import display_value
@@ -8,6 +12,7 @@ class WorkflowResults(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.report = None
+        self.parents = {}
         layout = QVBoxLayout(self)
         self.summary = QLabel("Run a workflow to view results.")
         layout.addWidget(self.summary)
@@ -47,6 +52,7 @@ class WorkflowResults(QWidget):
     def set_report(self, report):
         self.clear()
         self.report = report
+        self.parents = parent_index(report)
         stages = report["stages"]
         self.summary.setText(f"{report['status']} | {len(stages)} stages | "
                              f"{sum(len(s['records']) for s in stages)} records | "
@@ -58,8 +64,8 @@ class WorkflowResults(QWidget):
         self.render_stage()
 
     def fill(self, table, headers, rows):
-        table.setUpdatesEnabled(False)
-        try:
+        started=perf_counter()
+        with batch_updates(table):
             table.clear()
             table.setColumnCount(len(headers))
             table.setHorizontalHeaderLabels(headers)
@@ -74,8 +80,7 @@ class WorkflowResults(QWidget):
             table.resizeColumnsToContents()
             for j in range(len(headers)):
                 table.setColumnWidth(j, min(360, max(65, table.columnWidth(j))))
-        finally:
-            table.setUpdatesEnabled(True)
+        logging.getLogger(__name__).info('Performance: workflow table GUI %.1f ms; %d rows',elapsed_ms(started),len(rows))
 
     def render_stage(self, *_args):
         i = self.stage.currentIndex()
@@ -99,6 +104,5 @@ class WorkflowResults(QWidget):
             return
         rec = self.visible_records[row]
         parent_id = rec.get("parent_id")
-        parent = next((r for s in self.report["stages"] for r in s["records"]
-                       if parent_id and r["id"] == parent_id), None)
+        parent = self.parents.get(parent_id) if parent_id else None
         self.detail.setPlainText(json.dumps({"record": rec, "parent": parent}, indent=2, ensure_ascii=False))

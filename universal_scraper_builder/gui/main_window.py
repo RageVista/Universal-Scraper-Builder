@@ -1,6 +1,9 @@
 """Main desktop application. Network and browser work is always off the GUI thread."""
 import json
 import logging
+from time import perf_counter
+from ..core.performance import elapsed_ms, preview_refresh_due
+from .batch_updates import batch_updates
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
@@ -58,6 +61,9 @@ class MainWindow(QMainWindow):
         self.current_page = None
         self.active_preset = "ImageScraper"
         self.last_results = []
+        self.pending_preview = None
+        self.preview_rendered_pages = 0
+        self.preview_render_time = 0.0
         self.thread = None
         self.worker = None
         self.appearance = AppearanceController()
@@ -506,6 +512,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
+        self.log_text.document().setMaximumBlockCount(2000)
         layout.addWidget(self.log_text)
         self.tabs.addTab(page, "Activity / Errors")
 
@@ -613,14 +620,17 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.error(str(exc))
             return
+        self.pending_preview = None
+        self.preview_rendered_pages = 0
+        self.preview_render_time = 0.0
         self.worker = Worker(task, config.start_url, config.fetch_mode, config.selectors, config.max_pages, config.record_container)
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.log)
         self.worker.failed.connect(self.error)
-        self.worker.page_ready.connect(self.receive_page)
-        self.worker.preview_ready.connect(self.show_preview)
+        self.worker.inspector_ready.connect(self.receive_inspector)
+        self.worker.preview_ready.connect(self.queue_preview)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
         self.thread.finished.connect(self._finished)
@@ -630,6 +640,7 @@ class MainWindow(QMainWindow):
         self.thread.start()
 
     def _finished(self):
+        self.flush_preview()
         self.thread = None
         self.worker = None
         self.start_btn.setEnabled(True)
@@ -642,24 +653,29 @@ class MainWindow(QMainWindow):
             self.stop_btn.setEnabled(False)
             self.log("Stop requested; active HTTP/browser navigation may finish before cancellation")
 
-    def receive_page(self, page):
-        self.current_page = page
-        self.html_source.setPlainText(page.html[:2_000_000])
-        self.dom.clear()
-        parents = {}
-        for depth, label, selector in html_tree(page.html):
-            item = QTreeWidgetItem([label, selector])
-            if depth and depth - 1 in parents:
-                parents[depth - 1].addChild(item)
-            else:
-                self.dom.addTopLevelItem(item)
-            parents[depth] = item
-        self.log(f"Loaded {page.url} using {page.method}; {len(page.html):,} HTML chars")
-        domain = domain_only(page.url)
-        if domain:
-            self.history.record("Website",domain,domain,page.url,"Analysed")
-        self.make_suggestions()
-        self.tabs.setCurrentWidget(self.inspector_page)
+    def receive_inspector(self, payload):
+        page,nodes,rows,analysis_ms=payload
+        started=perf_counter()
+        if page is not None:
+            self.current_page=page
+            self.html_source.setPlainText(page.html[:2_000_000])
+            with batch_updates(self.dom):
+                self.dom.clear()
+                parents={}
+                for depth,label,selector in nodes:
+                    item=QTreeWidgetItem([label,selector])
+                    if depth and depth-1 in parents:
+                        parents[depth-1].addChild(item)
+                    else:
+                        self.dom.addTopLevelItem(item)
+                    parents[depth]=item
+            self.log(f"Loaded {page.url} using {page.method}; {len(page.html):,} HTML chars")
+            domain=domain_only(page.url)
+            if domain:
+                self.history.record("Website",domain,domain,page.url,"Analysed")
+            self.tabs.setCurrentWidget(self.inspector_page)
+        self.render_suggestions(rows)
+        LOG.info("Performance: inspector analysis %.1f ms; GUI %.1f ms",analysis_ms,elapsed_ms(started))
 
     def inspect_node(self, item, _column):
         self.inspected.setText(item.text(1))
@@ -668,21 +684,41 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QApplication
         QApplication.clipboard().setText(self.inspected.text())
 
+    def render_suggestions(self, rows):
+        with batch_updates(self.suggestion_table):
+            self.suggestion_table.setRowCount(len(rows))
+            for i,s in enumerate(rows):
+                for j,value in enumerate((s.role,s.selector,str(s.score),str(s.matches),s.example,s.attribute)):
+                    self.suggestion_table.setItem(i,j,QTableWidgetItem(value))
+        self.log(f"Generated {len(rows)} suggestions; double-click to apply")
+
     def make_suggestions(self):
         if self.current_page is None:
             self.log("Analyse a URL first")
             return
+        if any(x.thread is not None for x in (self,self.workflow_builder,self.navigation,self.website_analysis)):
+            self.log("A task is already running")
+            return
         try:
-            rules = self.collect_rules()
+            rules=self.collect_rules()
         except ValueError as exc:
             self.log(str(exc))
             return
-        rows = suggest(self.current_page.html, self.current_page.url, rules=rules)
-        self.suggestion_table.setRowCount(len(rows))
-        for i, s in enumerate(rows):
-            for j, value in enumerate((s.role, s.selector, str(s.score), str(s.matches), s.example, s.attribute)):
-                self.suggestion_table.setItem(i, j, QTableWidgetItem(value))
-        self.log(f"Generated {len(rows)} suggestions; double-click to apply")
+        self.worker=Worker("suggest",self.current_page.url,self.mode.currentText(),rules)
+        self.worker.loaded_page=self.current_page
+        self.thread=QThread(self)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.inspector_ready.connect(self.receive_inspector)
+        self.worker.failed.connect(self.error)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self._finished)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.start_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.log("Generating selector suggestions...")
+        self.thread.start()
 
     def use_suggestion(self, row, _column):
         role = self.suggestion_table.item(row, 0).text()
@@ -700,6 +736,9 @@ class MainWindow(QMainWindow):
                 return
             if not self.approve_preview_python(config.selectors):
                 return
+            self.pending_preview = None
+            self.preview_rendered_pages = 0
+            self.preview_render_time = 0.0
             self.worker = Worker("local", config.start_url, config.fetch_mode, config.selectors, config.max_pages, config.record_container)
             self.worker.loaded_page = self.current_page
             self.thread = QThread(self)
@@ -717,7 +756,21 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.error(str(exc))
 
+    def queue_preview(self,results):
+        self.pending_preview=results
+        if preview_refresh_due(len(results),self.preview_rendered_pages,perf_counter()-self.preview_render_time):
+            self.flush_preview()
+
+    def flush_preview(self):
+        if self.pending_preview is not None:
+            results=self.pending_preview
+            self.pending_preview=None
+            self.show_preview(results)
+            self.preview_rendered_pages=len(results)
+            self.preview_render_time=perf_counter()
+
     def show_preview(self, results):
+        started=perf_counter()
         self.preview_text.setPlainText(json.dumps(results, indent=2, ensure_ascii=False))
         self.last_results = results
         grouped, fields, rows = flatten_results(results)
@@ -730,19 +783,20 @@ class MainWindow(QMainWindow):
                     warning = page.get("diagnostics", {}).get(key, {}).get("warning", "")
                     status = error or warning or ("OK" if values else "Empty / no accepted value")
                     rows.append((page["url"], {"field":key, "value":values, "status":status}))
-        self.preview_table.clear()
-        self.preview_table.setColumnCount(len(fields) + 2)
-        self.preview_table.setHorizontalHeaderLabels(["#", "Page URL"] + fields)
-        self.preview_table.setRowCount(min(len(rows), 5000))
-        for i, (url, record) in enumerate(rows[:5000]):
-            values = [str(i + 1), url] + [
-                " | ".join(record.get(key, [])) if isinstance(record.get(key, []), list)
-                else str(record.get(key, "")) for key in fields]
-            for j, value in enumerate(values):
-                item = QTableWidgetItem(value)
-                item.setToolTip(value)
-                self.preview_table.setItem(i, j, item)
-        self.fit_preview_columns()
+        with batch_updates(self.preview_table):
+            self.preview_table.clear()
+            self.preview_table.setColumnCount(len(fields) + 2)
+            self.preview_table.setHorizontalHeaderLabels(["#", "Page URL"] + fields)
+            self.preview_table.setRowCount(min(len(rows), 5000))
+            for i, (url, record) in enumerate(rows[:5000]):
+                values = [str(i + 1), url] + [
+                    " | ".join(record.get(key, [])) if isinstance(record.get(key, []), list)
+                    else str(record.get(key, "")) for key in fields]
+                for j, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    item.setToolTip(value)
+                    self.preview_table.setItem(i, j, item)
+            self.fit_preview_columns()
         lines = [f"Pages: {len(results)}", f"Records: {len(rows)}" if grouped else f"Independent values: {len(rows)}",
                  f"Errors: {sum(len(page['errors']) for page in results)}"]
         if grouped:
@@ -758,6 +812,7 @@ class MainWindow(QMainWindow):
         self.preview_summary.setPlainText("\n".join(lines))
         self.tabs.setCurrentWidget(self.selector_page)
         self.log(f"Preview: {len(results)} page(s)")
+        LOG.info("Performance: preview GUI %.1f ms; %d displayed rows",elapsed_ms(started),min(len(rows),5000))
 
     def fit_preview_columns(self):
         header = self.preview_table.horizontalHeader()
