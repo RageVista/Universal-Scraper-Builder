@@ -1,6 +1,6 @@
 # P9 — GUI improvements and settings
 
-Status: P9.1–P9.7 user-run evidence recorded; P9.5 template-library checklist incomplete; P9.8 release gate pending.
+Status: P9.1–P9.8 validated; approved for dev promotion.
 Baseline: dev `24e145ab81333ab82dcc5833cc2a7a0da91052a1`, 207 user-confirmed regression tests. P8 offline scope only; no consumer integration changes.
 
 ## Roadmap
@@ -60,4 +60,4 @@ The initial P9.7 commit accidentally replaced existing performance.py and test_p
 
 ## P9.8 — Final review
 
-See [release validation](../releases/P09-validation.md) and [fresh-install demo](../books-demo.md). Documentation-only increment. Final compile, regression, standalone export parity and template library checks pending. No merge performed.
+See [release validation](../releases/P09-validation.md) and [fresh-install demo](../books-demo.md). Documentation-only increment. Final compile, 283 regression tests, standalone export parity and 29/29 functional checks passed per user. Approved for dev promotion.

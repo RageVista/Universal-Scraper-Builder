@@ -2,7 +2,7 @@
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** P9 — GUI improvements, settings, templates, history and responsiveness. User-run Windows regression: 283 tests passed; final release gate pending on feature/gui-improvements. P8 merged into dev. Actual external consumer integration is not implemented.
+**Current milestone:** P9 — GUI improvements, settings, templates, history and responsiveness. User-run Windows regression: 283 tests passed; final release gate passed; approved for dev promotion. P8 merged into dev. Actual external consumer integration is not implemented.
 
 ## Documentation
 
