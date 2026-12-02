@@ -1,6 +1,6 @@
 # P9 — GUI improvements and settings
 
-Status: P9.1–P9.2 validated; P9.3 appearance editor implemented, Windows validation pending.
+Status: P9.1–P9.3 validated; P9.4 fixed-column table layouts implemented, Windows validation pending.
 Baseline: dev `24e145ab81333ab82dcc5833cc2a7a0da91052a1`, 207 user-confirmed regression tests. P8 offline scope only; no consumer integration changes.
 
 ## Roadmap
@@ -31,3 +31,8 @@ P9.1 user confirmed 207/207 tests in 14.632 seconds and 9/9 manual checks. Prefe
 ## P9.3 — Appearance editor
 
 P9.2 user confirmed 219/219 tests in 12.064 seconds and 20/20 manual checks. Settings now contains General and Appearance sub-tabs. System (startup platform palette), Light, Dark, Midnight and Custom; six validated hexadecimal colors, font size 9–18, color picker, sample controls, contrast warnings, explicit save/revert/reset. Palette and app stylesheet apply to Qt widgets; custom checkbox indicator uses palette with visible check and indeterminate marks. No live OS theme-change subscription, native dialog styling guarantee, or website content recoloring. Preview is scoped to sample widgets; System preview may inherit currently applied stylesheet. Contrast warnings advisory and only cover selected pairs, not full accessibility certification. General saves retain appearance; appearance saves retain general settings. Old preferences load with defaults. Twelve new pure tests, expected 231; not independently executed. Manual testing: presets, custom colors, preview, save/restart, general setting preservation, unchecked/checked/disabled widgets, reset and revert, invalid hex. 
+
+
+## P9.4 — Persistent fixed-column table layouts
+
+P9.3 user confirmed 231/231 regression tests in 12.084 seconds and 25/25 manual checks. Seven explicitly identified fixed-schema tables support column order, manual widths (Apply Layout converts stretch sections to interactive), visibility, row density and alternating colors. Settings / Tables provides per-table apply/reset and reset all. Header changes captured on normal close regardless of window geometry preference. Existing logical column/row indices retained; sorting unchanged to avoid disrupting row-index-based logic. Dynamic extraction/workflow results and trees deliberately excluded; their schemas and automatic sizing need separate handling. No data deletion or workflow changes. Preferences validate schema, ranges and permutations; header mismatch skips restoration. Twelve new pure tests; expected 243, not independently run. Manual test: choose table, apply, resize/reorder, hide/show, change density, restart, reset selected/all, verify other settings preserved and workflow row selection intact.

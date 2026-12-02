@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
 from dataclasses import replace
 from ..core.preferences import load_preferences, save_preferences, export_path
 from .settings_tab import SettingsTab
+from .tables_tab import TableLayouts
 from .appearance_style import AppearanceController
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -60,6 +61,8 @@ class MainWindow(QMainWindow):
         self.appearance = AppearanceController()
         self.appearance.apply(self.preferences)
         self._build()
+        self.table_layouts = TableLayouts(self)
+        self.settings.tables_tab.bind(self.table_layouts)
         self._wheel_guard = ComboWheelGuard(self)
         QApplication.instance().installEventFilter(self._wheel_guard)
         self.refresh_sites()
@@ -800,9 +803,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Task running", "A background task is still finishing. Close the app after it stops.")
             event.ignore()
             return
-        if self.preferences.remember_window and not self.preferences_warning:
+        if not self.preferences_warning:
             try:
-                save_preferences(self.preferences_path, replace(self.preferences, geometry=bytes(self.saveGeometry()).hex()))
+                save_preferences(self.preferences_path, replace(self.preferences, table_layouts=self.table_layouts.collect(), geometry=bytes(self.saveGeometry()).hex() if self.preferences.remember_window else ''))
             except (OSError, ValueError) as exc:
                 LOG.warning('Could not save window geometry: %s', exc)
         event.accept()

@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QGrou
     QCheckBox,QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit,QPushButton,QLabel,QFileDialog,QMessageBox,QTabWidget)
 from ..core.preferences import Preferences,TABS,save_preferences
 from .appearance_tab import AppearanceTab
+from .tables_tab import TablesTab
 
 class SettingsTab(QWidget):
     def __init__(self, main):
@@ -76,6 +77,8 @@ class SettingsTab(QWidget):
         self.populate(main.preferences)
         self.appearance_tab=AppearanceTab(main)
         tabs.addTab(self.appearance_tab,'Appearance')
+        self.tables_tab=TablesTab(main)
+        tabs.addTab(self.tables_tab,'Tables')
 
     def populate(self,p):
         self.remember.setChecked(p.remember_window)
