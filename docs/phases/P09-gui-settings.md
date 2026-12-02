@@ -1,6 +1,6 @@
 # P9 — GUI improvements and settings
 
-Status: P9.1–P9.3 validated; P9.4 fixed-column table layouts implemented, Windows validation pending.
+Status: P9.1–P9.4 validated; P9.5 structural workflow templates implemented, Windows validation pending.
 Baseline: dev `24e145ab81333ab82dcc5833cc2a7a0da91052a1`, 207 user-confirmed regression tests. P8 offline scope only; no consumer integration changes.
 
 ## Roadmap
@@ -36,3 +36,8 @@ P9.2 user confirmed 219/219 tests in 12.064 seconds and 20/20 manual checks. Set
 ## P9.4 — Persistent fixed-column table layouts
 
 P9.3 user confirmed 231/231 regression tests in 12.084 seconds and 25/25 manual checks. Seven explicitly identified fixed-schema tables support column order, manual widths (Apply Layout converts stretch sections to interactive), visibility, row density and alternating colors. Settings / Tables provides per-table apply/reset and reset all. Header changes captured on normal close regardless of window geometry preference. Existing logical column/row indices retained; sorting unchanged to avoid disrupting row-index-based logic. Dynamic extraction/workflow results and trees deliberately excluded; their schemas and automatic sizing need separate handling. No data deletion or workflow changes. Preferences validate schema, ranges and permutations; header mismatch skips restoration. Twelve new pure tests; expected 243, not independently run. Manual test: choose table, apply, resize/reorder, hide/show, change density, restart, reset selected/all, verify other settings preserved and workflow row selection intact.
+
+
+## P9.5 — Structural workflow templates
+
+P9.4 user confirmed 243/243 tests in 12.222 seconds and 24/24 manual checks. Workflow Builder now opens a template library with five built-in structural presets and local custom JSON templates. Preview, save current structure, duplicate, import/export and confirmed custom deletion. Data-only version 1 format, 64 KiB limit, strict fields, earlier-stage URL dependencies, fresh IDs and a new starting URL. No selectors, site URLs, executable transformations, browser actions, authentication, runtime data or credentials retained; site-specific configuration is deliberately required. Loading clears only the current editor with existing confirmation, creates unsaved stages and leaves the workflow name empty. No automatic execution or saved workflow overwrite. Local library under application data workflow_templates; no database schema change. Twelve new pure tests; expected 255, not independently executed. Manual tests: preview presets, load structure, configure fields, save/duplicate/export/import custom structure, reject invalid JSON, delete custom, protect built-ins and saved workflows.

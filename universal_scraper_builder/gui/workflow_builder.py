@@ -67,6 +67,10 @@ class WorkflowBuilder(QWidget):
             saved.addWidget(button)
             self.edit_buttons.append(button)
         layout.addLayout(saved)
+        templates = QPushButton('Workflow Templates')
+        templates.clicked.connect(self.open_templates)
+        self.edit_buttons.append(templates)
+        layout.addWidget(templates)
         self.refresh_saved()
         bar = QHBoxLayout()
         for name, action in [("Add Current as Stage", self.add_current), ("Add Blank Stage", self.add_blank), ("Duplicate Stage", self.duplicate), ("Configure Stage", self.configure), ("Navigation", self.configure_navigation),
@@ -145,6 +149,12 @@ class WorkflowBuilder(QWidget):
         self.activity.setReadOnly(True)
         self.activity.setMaximumBlockCount(2000)
         layout.addWidget(self.activity, 1)
+
+    def open_templates(self):
+        if self.thread is not None or self.editing_id is not None:
+            return
+        from .templates_dialog import TemplatesDialog
+        TemplatesDialog(self).exec()
 
     def sync_controls(self):
         editing = self.editing_id is not None
