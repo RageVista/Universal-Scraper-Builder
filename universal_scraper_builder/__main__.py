@@ -1,4 +1,5 @@
 import logging
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -6,11 +7,23 @@ from .version import version_line
 from .core.app_data import default_data_directory,explicit_directory,legacy_candidates,has_data,snapshot_data
 
 
+def configure_browser_mode(argv):
+    """Opt-in software rendering before Qt imports; preserve other browser flags."""
+    args = list(argv)
+    if "--browser-software" in args[1:]:
+        args = [args[0]] + [arg for arg in args[1:] if arg != "--browser-software"]
+        flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+        if "--disable-gpu" not in flags.split():
+            os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (flags + " --disable-gpu").strip()
+    return args
+
+
 def main(argv=None):
     argv = list(sys.argv if argv is None else argv)
     if argv[1:] == ['--version']:
         print(version_line())
         return 0
+    argv = configure_browser_mode(argv)
     override=None
     if len(argv)>1 and argv[1]=='--data-dir':
         if len(argv)!=3:
@@ -50,6 +63,7 @@ def main(argv=None):
     logging.basicConfig(filename=directory / "scraper_builder.log", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     logging.info('Starting %s', version_line())
+    logging.info('Runtime frozen=%s; browser GPU disabled=%s', getattr(sys, 'frozen', False), '--disable-gpu' in os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split())
     window = MainWindow(directory / "sites.sqlite3")
     window.show()
     return app.exec()

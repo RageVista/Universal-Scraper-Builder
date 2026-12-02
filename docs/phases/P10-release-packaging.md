@@ -25,3 +25,7 @@ P10.2 user confirmed 293 regression tests, compilation and all 26 build/executab
 ## P10.3
 
 Fixed product directory, explicit first-run legacy copy, separate data-dir override, local backup and open folder controls. No automatic merge or overwrite. Ten new pure tests, expected 303. Windows migration and rebuilt executable checks pending. See [application data](../application-data.md).
+
+### P10.2 browser follow-up and P10.3 integration
+
+User reported an intermittent packaged Visual Inspector freeze after initial build success. Five subsequent diagnostic checks passed: source, packaged software mode, packaged normal mode, responsiveness and Stop Browser. Chromium GLES context errors were reported in software mode, and the HTTPS sandbox blocked an insecure HTTP script. Root cause remains unconfirmed; do not claim permanent resolution. Normal rendering remains default; optional --browser-software preserves security settings and can be combined with --data-dir. Added progress, renderer termination and load warning diagnostics; native GUI deadlocks may prevent signals/timers. P10.3 code already present at 6a5db0a; integrated prepared diagnostics without replacing storage migration. Expected 307 tests (303 storage baseline + four diagnostic tests), pending user regression/rebuild. P10.3 migration, backup and path consistency require local validation. No changes to dev/main.

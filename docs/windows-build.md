@@ -16,3 +16,5 @@ The spec uses PyInstaller Qt hooks, explicit WebEngine imports, Selenium package
 Close source application first. Launch the EXE from PowerShell; Settings About should report Packaged and version 1.0.0-dev (P10.3). Record actual data directory; P10.3 uses a shared stable path. See [application data](application-data.md) for first-run legacy copy. Use bundled Books demo for fresh data; validate/run 65 records and zero errors. Test Visual Inspector on public sandbox; test Selenium on authorized sandbox if Chrome installed. Verify export, close/reopen and capture console errors. Data path migration and isolated clean-machine testing are later increments.
 
 PyInstaller documentation: https://pyinstaller.org/en/stable/usage.html and https://pyinstaller.org/en/stable/hooks.html.
+
+For WebEngine troubleshooting, launch the executable with --browser-software to disable browser GPU acceleration. Normal mode remains default; sandbox and HTTPS checks unchanged. The flag may be combined with --data-dir. Progress and renderer diagnostics are logged. Intermittent freezes are not guaranteed resolved.

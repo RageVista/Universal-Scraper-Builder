@@ -1,5 +1,8 @@
 """Interactive browser inspector; selector assignment is explicit."""
 import json
+import logging
+
+LOG = logging.getLogger(__name__)
 
 from PySide6.QtCore import QUrl, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -153,6 +156,8 @@ class VisualInspector(QWidget):
         self.browser.urlChanged.connect(lambda url: self.address.setText(url.toString()))
         self.browser.loadStarted.connect(self.started)
         self.browser.loadFinished.connect(self.loaded)
+        self.browser.loadProgress.connect(self.loading_progress)
+        self.browser.page().renderProcessTerminated.connect(self.renderer_terminated)
         split.addWidget(self.browser)
         panel = QWidget()
         form = QVBoxLayout(panel)
@@ -219,6 +224,10 @@ class VisualInspector(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.poll)
+        self.load_watchdog = QTimer(self)
+        self.load_watchdog.setSingleShot(True)
+        self.load_watchdog.setInterval(30000)
+        self.load_watchdog.timeout.connect(self.loading_timeout)
 
     def js(self, source, callback=None):
         if callback is None:
@@ -232,13 +241,42 @@ class VisualInspector(QWidget):
         except ValueError as exc:
             self.status.setText(str(exc))
             return
-        self.browser.setUrl(QUrl(url))
+        self.navigate(url)
 
     def go(self):
         try:
-            self.browser.setUrl(QUrl(validate_url(self.address.text())))
+            self.navigate(validate_url(self.address.text()))
         except ValueError as exc:
             self.status.setText(str(exc))
+
+    def navigate(self, url):
+        LOG.info("Visual inspector: calling setUrl")
+        self.status.setText("Starting browser navigation...")
+        self.load_watchdog.start()
+        self.browser.setUrl(QUrl(url))
+        LOG.info("Visual inspector: setUrl returned")
+
+    def loading_progress(self, percent):
+        self.status.setText(f"Loading website... {percent}%")
+        if percent in (0, 100):
+            LOG.info("Visual inspector: browser progress %d%%", percent)
+
+    def loading_timeout(self):
+        LOG.warning("Visual inspector: load has not completed after 30 seconds")
+        self.status.setText("Browser load is taking longer than expected. Use Stop Browser if needed.")
+
+    def renderer_terminated(self, status, code):
+        self.load_watchdog.stop()
+        self.timer.stop()
+        self.generation += 1
+        self.pending = False
+        self.active = False
+        self.inspect_button.blockSignals(True)
+        self.inspect_button.setChecked(False)
+        self.inspect_button.blockSignals(False)
+        self.inspect_button.setEnabled(False)
+        self.status.setText(f"Browser renderer exited ({code}). Reload to retry.")
+        LOG.error("Visual inspector: renderer terminated: %s, exit code %s", status, code)
 
     def move_element(self, direction):
         if self.active:
@@ -249,6 +287,8 @@ class VisualInspector(QWidget):
         self.js("if(window.__usbInspector){window.__usbInspector.mode=" + json.dumps(mode) + ";if(window.__usbInspector.active)window.__usbInspector.inspect(window.__usbInspector.current);}")
 
     def started(self):
+        LOG.info('Visual inspector: loadStarted')
+        self.load_watchdog.start()
         self.generation += 1
         self.timer.stop()
         self.pending = False
@@ -267,6 +307,8 @@ class VisualInspector(QWidget):
         self.status.setText("Loading website...")
 
     def loaded(self, ok):
+        self.load_watchdog.stop()
+        LOG.info('Visual inspector: loadFinished=%s', ok)
         if not ok:
             self.status.setText("Website loading failed or stopped.")
             self.message.emit("Visual inspector: website loading failed or stopped")
@@ -288,6 +330,8 @@ class VisualInspector(QWidget):
             self.timer.stop()
 
     def stop(self):
+        self.load_watchdog.stop()
+        LOG.info('Visual inspector: stop requested')
         self.inspect_button.setChecked(False)
         self.browser.stop()
 
