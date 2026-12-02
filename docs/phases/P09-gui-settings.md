@@ -53,3 +53,7 @@ P9.5 user confirmed 261/261 regression tests in 11.560 seconds; live Books demo 
 ## P9.7 — Responsiveness improvements
 
 P9.6 user confirmed 273/273 tests in 19.100 seconds and 25/25 manual checks. Move initial HTML tree and selector suggestion generation and manual suggestions into existing Qt worker, with cancellation checks between parsing steps. Coalesce cumulative preview UI updates with final flush; batch table/tree painting and signals; bound main activity log at 2000 blocks; index workflow parents once; debounce History search. INFO log records inspector analysis and GUI durations, preview and workflow table render durations (milliseconds). No changes to network concurrency, extraction results, result caps or exports. Qt widget creation and JSON rendering remain on GUI thread; cancellation is cooperative between operations, not during a BeautifulSoup parse. Ten new pure tests, expected 283, not independently executed. Benchmark using Books demo and main Analyse URL / multi-page preview; compare UI responsiveness, counts, final preview and logs. No speedup claim before measurement.
+
+### P9.7 regression correction
+
+The initial P9.7 commit accidentally replaced existing performance.py and test_performance.py. Restore the original diagnostic summary implementation and five diagnostic tests, retaining all ten new rendering helper tests in a distinct test class. Expected total remains 283 after restoration. User reported 274 discovered tests with one import error before correction. Full suite and Windows GUI validation pending.
