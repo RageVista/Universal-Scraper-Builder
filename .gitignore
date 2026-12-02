@@ -8,3 +8,5 @@ build/
 dist/
 *.spec
 .idea/
+
+!packaging/UniversalScraperBuilder.spec

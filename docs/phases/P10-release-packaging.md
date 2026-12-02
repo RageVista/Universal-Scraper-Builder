@@ -13,3 +13,9 @@ Baseline: Phase 9 merged into dev at 43fa4e5964abe29f85f168a7784a01399744e0e1; u
 ## P10.1
 
 Provisional first public version target 1.0.0, development label 1.0.0-dev; not a released binary or tag. Central version.py provides display title and CLI. Settings About shows version, milestone, source/frozen runtime, Python and actual database directory. Startup log includes version. --version exits before importing Qt or creating data directories. Existing Qt application identity and storage path deliberately unchanged until migration review. Five new tests, expected 288, not independently run. Test source CLI, module CLI, About, startup title, saved data retention and full regression. P10.2 will review PyInstaller and Qt WebEngine/Selenium requirements before building. No executable built yet.
+
+P10.1 user confirmed 288/288 tests, compilation, clean working tree and all 15 checks.
+
+## P10.2
+
+Tracked onedir console spec, Windows PowerShell build script, separate build requirements and smoke guide. Qt hooks and Selenium data/binaries; component checks and frozen/source version comparison. Five static configuration tests, expected 293 total. Build and GUI smoke tests pending on Windows. No binary release, signing, migration or single-file build yet. See [Windows build guide](../windows-build.md).

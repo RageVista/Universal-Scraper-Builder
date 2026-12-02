@@ -1,0 +1,18 @@
+# Windows development executable build
+
+Use 64-bit Windows Python 3.12+ in the existing virtual environment. Close previous builds first. From repository root:
+
+```powershell
+python -m pip install -r requirements-build.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
+```
+
+ExecutionPolicy Bypass applies only to this PowerShell process; inspect the tracked script before running. Alternatively run the script directly if local policy permits. The build replaces the existing generated dist/UniversalScraperBuilder directory; do not store personal data in dist.
+
+The spec uses PyInstaller Qt hooks, explicit WebEngine imports, Selenium package data and binaries, no UPX, and a visible console for diagnostics. Output dist/UniversalScraperBuilder/UniversalScraperBuilder.exe plus _internal dependencies. Keep the whole folder. This is not a single-file or signed release. Chrome is external for Selenium; Selenium Manager may need network access to obtain a compatible driver. Build script checks required Qt/Selenium files and compares source and frozen --version output. No automatic website scan.
+
+## Smoke test
+
+Close source application first. Launch the EXE from PowerShell; Settings About should report Packaged and version 1.0.0-dev (P10.2). Record actual data directory; packaged Qt application identity may differ from source. Do not copy, overwrite or migrate data yet. Use bundled Books demo for fresh data; validate/run 65 records and zero errors. Test Visual Inspector on public sandbox; test Selenium on authorized sandbox if Chrome installed. Verify export, close/reopen and capture console errors. Data path migration and isolated clean-machine testing are later increments.
+
+PyInstaller documentation: https://pyinstaller.org/en/stable/usage.html and https://pyinstaller.org/en/stable/hooks.html.

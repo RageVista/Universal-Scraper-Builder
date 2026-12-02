@@ -43,6 +43,8 @@ Selenium requires Chrome and a compatible driver (normally Selenium Manager). Re
 
 Check the source application version without opening the GUI: `python main.py --version`.
 
+Build a Windows development executable: [Windows build guide](docs/windows-build.md).
+
 ## Run regression tests
 
 ```powershell
