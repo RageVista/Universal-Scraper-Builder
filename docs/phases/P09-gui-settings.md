@@ -1,6 +1,6 @@
 # P9 — GUI improvements and settings
 
-Status: P9.1 validated; P9.2 preferences implemented, Windows validation pending.
+Status: P9.1–P9.2 validated; P9.3 appearance editor implemented, Windows validation pending.
 Baseline: dev `24e145ab81333ab82dcc5833cc2a7a0da91052a1`, 207 user-confirmed regression tests. P8 offline scope only; no consumer integration changes.
 
 ## Roadmap
@@ -26,3 +26,8 @@ Manual validation: launch; confirm P9 title; hover each tab; reduce window width
 ## P9.2 — Application preferences
 
 P9.1 user confirmed 207/207 tests in 14.632 seconds and 9/9 manual checks. Preferences are stored separately from sites.sqlite3 in preferences.json under the same application-data directory. Validated JSON, bounded reads, atomic replacement, corrupt-file warning with defaults and no automatic overwrite until explicit save. Settings tab includes startup tab, window geometry, fetch mode, pages, workers, request delay, read-only storage locations and export directory. Save applies new-stage worker/delay defaults and selected export dialogs immediately; startup tab and main editor defaults apply on restart. Blank stages use configured fetch mode/pages; add-current preserves current editor values; duplicate/load retain saved values. Restore Defaults stages values until Save Settings. No migration or change to database or saved workflows. Export directory is wired to main script/results, workflow script/report and integration ZIP exports; other dialogs unchanged. Theme, table layout and advanced logging preferences deferred. Twelve new pure tests; expected 219, pending execution. Manual tests: save changed preferences, restart, verify startup and editor defaults, create blank stage and check values, load saved workflow unchanged, test export dialog location, resize/close/reopen, restore defaults and save, reject invalid directory. 
+
+
+## P9.3 — Appearance editor
+
+P9.2 user confirmed 219/219 tests in 12.064 seconds and 20/20 manual checks. Settings now contains General and Appearance sub-tabs. System (startup platform palette), Light, Dark, Midnight and Custom; six validated hexadecimal colors, font size 9–18, color picker, sample controls, contrast warnings, explicit save/revert/reset. Palette and app stylesheet apply to Qt widgets; custom checkbox indicator uses palette with visible check and indeterminate marks. No live OS theme-change subscription, native dialog styling guarantee, or website content recoloring. Preview is scoped to sample widgets; System preview may inherit currently applied stylesheet. Contrast warnings advisory and only cover selected pairs, not full accessibility certification. General saves retain appearance; appearance saves retain general settings. Old preferences load with defaults. Twelve new pure tests, expected 231; not independently executed. Manual testing: presets, custom colors, preview, save/restart, general setting preservation, unchecked/checked/disabled widgets, reset and revert, invalid hex. 

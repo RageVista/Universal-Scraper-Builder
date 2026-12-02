@@ -1,5 +1,6 @@
 """Local application preferences, separate from saved site and workflow data."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field, replace
+from .appearance import PRESETS, validate_appearance
 from pathlib import Path
 import json
 import os
@@ -20,6 +21,9 @@ class Preferences:
     request_delay: float = 0.5
     export_directory: str = ""
     geometry: str = ""
+    appearance_mode: str = "System"
+    appearance_colors: dict = field(default_factory=lambda: dict(PRESETS["Dark"]))
+    font_size: int = 10
 
 def validate_preferences(data):
     if not isinstance(data, dict) or set(data) - set(asdict(Preferences())):
@@ -41,7 +45,7 @@ def validate_preferences(data):
         raise ValueError("Export directory must be absolute")
     if not isinstance(p.geometry,str) or len(p.geometry)>4096 or any(c not in "0123456789abcdef" for c in p.geometry) or len(p.geometry)%2:
         raise ValueError("Invalid window geometry")
-    return p
+    return replace(p, appearance_colors=validate_appearance(p.appearance_mode,p.appearance_colors,p.font_size))
 
 def load_preferences(path):
     """Return (preferences, warning); never silently overwrite a corrupt file."""

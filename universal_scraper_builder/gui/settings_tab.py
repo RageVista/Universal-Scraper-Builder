@@ -2,14 +2,20 @@
 from pathlib import Path
 from dataclasses import replace
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QGroupBox,
-    QCheckBox,QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit,QPushButton,QLabel,QFileDialog,QMessageBox)
+    QCheckBox,QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit,QPushButton,QLabel,QFileDialog,QMessageBox,QTabWidget)
 from ..core.preferences import Preferences,TABS,save_preferences
+from .appearance_tab import AppearanceTab
 
 class SettingsTab(QWidget):
     def __init__(self, main):
         super().__init__(main)
         self.main=main
-        layout=QVBoxLayout(self)
+        outer=QVBoxLayout(self)
+        tabs=QTabWidget()
+        outer.addWidget(tabs)
+        general_page=QWidget()
+        tabs.addTab(general_page,'General')
+        layout=QVBoxLayout(general_page)
         note=QLabel("Application defaults only. Startup tab, fetch mode and pages apply on restart; workers and delay apply to newly added stages. Existing workflows are unchanged.")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -68,6 +74,8 @@ class SettingsTab(QWidget):
         layout.addWidget(self.status)
         layout.addStretch()
         self.populate(main.preferences)
+        self.appearance_tab=AppearanceTab(main)
+        tabs.addTab(self.appearance_tab,'Appearance')
 
     def populate(self,p):
         self.remember.setChecked(p.remember_window)
@@ -92,7 +100,7 @@ class SettingsTab(QWidget):
         if directory and (not Path(directory).is_absolute() or not Path(directory).is_dir()):
             self.status.setText("Choose an existing absolute export directory.")
             return
-        p=Preferences(remember_window=self.remember.isChecked(),startup_tab=self.startup.currentText(),
+        p=replace(self.main.preferences,remember_window=self.remember.isChecked(),startup_tab=self.startup.currentText(),
             fetch_mode=self.mode.currentText(),max_pages=self.pages.value(),workers=self.workers.value(),
             request_delay=self.delay.value(),export_directory=directory,
             geometry=bytes(self.main.saveGeometry()).hex() if self.remember.isChecked() else "")

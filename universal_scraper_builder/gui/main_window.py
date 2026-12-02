@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
 from dataclasses import replace
 from ..core.preferences import load_preferences, save_preferences, export_path
 from .settings_tab import SettingsTab
+from .appearance_style import AppearanceController
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -56,6 +57,8 @@ class MainWindow(QMainWindow):
         self.last_results = []
         self.thread = None
         self.worker = None
+        self.appearance = AppearanceController()
+        self.appearance.apply(self.preferences)
         self._build()
         self._wheel_guard = ComboWheelGuard(self)
         QApplication.instance().installEventFilter(self._wheel_guard)
