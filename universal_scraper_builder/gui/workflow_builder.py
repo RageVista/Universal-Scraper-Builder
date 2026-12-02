@@ -2,6 +2,7 @@
 from copy import deepcopy
 from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot, QTimer
 from time import monotonic
+from ..core.history import summarize
 from threading import Event
 import json
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -470,6 +471,7 @@ class WorkflowBuilder(QWidget):
             self.saved.setCurrentText(name)
             self.saved_snapshot = (name, deepcopy(self.stages))
             self.status.setText("Saved workflow: " + name)
+            self.record_history(name,"Saved")
         except Exception as exc:
             QMessageBox.warning(self, "Workflow", str(exc))
 
@@ -488,8 +490,22 @@ class WorkflowBuilder(QWidget):
             self.editing_id = None
             self.refresh()
             self.status.setText("Workflow loaded.")
+            self.record_history(self.workflow_name.text().strip(),"Opened")
         except Exception as exc:
             QMessageBox.warning(self, "Workflow", str(exc))
+
+    def record_history(self,name,status,records=None,errors=None,duration=None):
+        if not name or name not in self.main.store.list_workflows():
+            return
+        url=self.stages[0].config.start_url if self.stages else ""
+        self.main.history.record("Workflow",name,name,url,status,records,errors,duration)
+
+    @Slot(str)
+    def run_failed(self,message):
+        self.status.setText(message)
+        if self.history_run_name:
+            self.record_history(self.history_run_name,"Failed",None,None,
+                                max(0,monotonic()-self.started_at))
 
     def run(self):
         if self.thread is not None or self.main.thread is not None or self.main.navigation.thread is not None or self.main.website_analysis.thread is not None:
@@ -524,7 +540,7 @@ class WorkflowBuilder(QWidget):
         self.worker.monitor.connect(self.monitor_event)
         self.worker.waiting.connect(self.resume_button.setEnabled)
         self.worker.result.connect(self.show_report)
-        self.worker.failed.connect(self.status.setText)
+        self.worker.failed.connect(self.run_failed)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
         self.thread.finished.connect(self.finish_run)
@@ -537,6 +553,8 @@ class WorkflowBuilder(QWidget):
         self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
         self.started_at = monotonic()
+        name=self.workflow_name.text().strip()
+        self.history_run_name=name if self.saved_snapshot == (name,self.stages) else ''
         self.timer.start()
         self.thread.start()
 
@@ -578,6 +596,9 @@ class WorkflowBuilder(QWidget):
         self.report_stage_snapshot = deepcopy(self.worker.stages) if self.worker is not None else None
         self.main.workflow_results.set_report(report)
         self.status.setText("Workflow " + report["status"])
+        if self.history_run_name:
+            records,errors=summarize(report)
+            self.record_history(self.history_run_name,report["status"].capitalize(),records,errors,max(0,monotonic()-self.started_at))
         for stage in report["stages"]:
             self.activity.appendPlainText(f"{stage['name']}: {stage['processed']}/{stage['inputs']} inputs, {len(stage['records'])} records, {len(stage['errors'])} errors")
 

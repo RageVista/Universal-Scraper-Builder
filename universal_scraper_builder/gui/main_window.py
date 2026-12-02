@@ -7,6 +7,8 @@ from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
 from dataclasses import replace
 from ..core.preferences import load_preferences, save_preferences, export_path
 from .settings_tab import SettingsTab
+from .history_tab import HistoryTab
+from ..core.history import HistoryStore,domain_only
 from .tables_tab import TableLayouts
 from .appearance_style import AppearanceController
 from PySide6.QtGui import QDesktopServices
@@ -60,6 +62,11 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.appearance = AppearanceController()
         self.appearance.apply(self.preferences)
+        try:
+            self.history_store = HistoryStore(self.db_path.with_name('history.sqlite3'))
+        except Exception as exc:
+            self.history_store = None
+            LOG.warning('History unavailable: %s', exc)
         self._build()
         self.table_layouts = TableLayouts(self)
         self.settings.tables_tab.bind(self.table_layouts)
@@ -152,6 +159,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.integration, "Integration / Export")
         self.settings = SettingsTab(self)
         self.tabs.addTab(self.settings, "Settings")
+        self.history = HistoryTab(self)
+        self.tabs.addTab(self.history, "History")
         tab_help = {"HTML Inspector":"Inspect HTML and candidate CSS selectors","Selector Builder":"Configure extraction fields and selectors","Extraction Preview":"Review extracted data","Activity / Errors":"Review activity and errors","Visual Inspector":"Select elements visually","Workflow Builder":"Configure and run multi-stage workflows","Workflow Results":"Review workflow results and relationships","Browser Navigation":"Configure browser navigation","Automatic Website Analysis":"Discover website structure and suggest workflows","Diagnostics":"Inspect snapshots and execution diagnostics","Integration / Export":"Map, validate and review data-only integration drafts"}
         for index in range(self.tabs.count()):
             label = self.tabs.tabText(index)
@@ -540,14 +549,16 @@ class MainWindow(QMainWindow):
         self.suggestion_table.setRowCount(0)
         self.container_status.setText("Analyse URL to test the loaded configuration.")
         self.log(f"Loaded {config.name}")
+        self.history.record("Site",str(site_id),config.name,config.start_url,"Opened")
 
     def save_site(self):
         try:
             site = self.current_config()
-            self.store.save(site)
+            site_id = self.store.save(site)
             self.refresh_sites()
             self.site_list.setCurrentText(site.name)
             self.log(f"Saved configuration: {site.name}")
+            self.history.record("Site",str(site_id),site.name,site.start_url,"Saved")
         except Exception as exc:
             self.error(str(exc))
 
@@ -644,6 +655,9 @@ class MainWindow(QMainWindow):
                 self.dom.addTopLevelItem(item)
             parents[depth] = item
         self.log(f"Loaded {page.url} using {page.method}; {len(page.html):,} HTML chars")
+        domain = domain_only(page.url)
+        if domain:
+            self.history.record("Website",domain,domain,page.url,"Analysed")
         self.make_suggestions()
         self.tabs.setCurrentWidget(self.inspector_page)
 
