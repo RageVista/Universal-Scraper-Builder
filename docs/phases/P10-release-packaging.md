@@ -19,3 +19,9 @@ P10.1 user confirmed 288/288 tests, compilation, clean working tree and all 15 c
 ## P10.2
 
 Tracked onedir console spec, Windows PowerShell build script, separate build requirements and smoke guide. Qt hooks and Selenium data/binaries; component checks and frozen/source version comparison. Five static configuration tests, expected 293 total. Build and GUI smoke tests pending on Windows. No binary release, signing, migration or single-file build yet. See [Windows build guide](../windows-build.md).
+
+P10.2 user confirmed 293 regression tests, compilation and all 26 build/executable/scraping checks, including WebEngine and Selenium.
+
+## P10.3
+
+Fixed product directory, explicit first-run legacy copy, separate data-dir override, local backup and open folder controls. No automatic merge or overwrite. Ten new pure tests, expected 303. Windows migration and rebuilt executable checks pending. See [application data](../application-data.md).

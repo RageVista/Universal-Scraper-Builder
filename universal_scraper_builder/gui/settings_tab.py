@@ -9,6 +9,9 @@ from .tables_tab import TablesTab
 from ..version import APP_NAME, version_string, MILESTONE
 import sys
 import platform
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from ..core.app_data import backup_data
 
 class SettingsTab(QWidget):
     def __init__(self, main):
@@ -89,6 +92,39 @@ class SettingsTab(QWidget):
             field.setReadOnly(True)
             form.addRow(label,field)
         tabs.addTab(about,'About')
+        data_page=QWidget()
+        data_layout=QVBoxLayout(data_page)
+        data_note=QLabel("Back up saved configurations, history, preferences and custom templates. Backups are local, unencrypted, and may contain private URLs or custom rules. Restore by launching with --data-dir pointing to a backup copy; no automatic merge or overwrite.")
+        data_note.setWordWrap(True)
+        data_layout.addWidget(data_note)
+        folder=QLineEdit(str(main.db_path.parent))
+        folder.setReadOnly(True)
+        data_layout.addWidget(folder)
+        open_folder=QPushButton("Open Data Folder")
+        open_folder.clicked.connect(lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(main.db_path.parent))))
+        data_layout.addWidget(open_folder)
+        backup=QPushButton("Create Data Backup")
+        backup.clicked.connect(self.create_backup)
+        data_layout.addWidget(backup)
+        self.backup_status=QLabel("Close other instances before making a backup.")
+        self.backup_status.setWordWrap(True)
+        data_layout.addWidget(self.backup_status)
+        data_layout.addStretch()
+        tabs.addTab(data_page,'Data')
+
+    def create_backup(self):
+        m=self.main
+        if any(x.thread is not None for x in (m,m.workflow_builder,m.navigation,m.website_analysis)) or m.workflow_builder.editing_id is not None:
+            self.backup_status.setText("Finish active tasks and stage edits first.")
+            return
+        parent=QFileDialog.getExistingDirectory(self,"Choose backup destination")
+        if not parent:
+            return
+        try:
+            path=backup_data(m.db_path.parent,parent)
+            self.backup_status.setText("Backup created: "+str(path))
+        except Exception as exc:
+            self.backup_status.setText("Backup failed: "+str(exc))
 
     def populate(self,p):
         self.remember.setChecked(p.remember_window)

@@ -2,7 +2,7 @@
 APP_NAME = "Universal Scraper Builder"
 VERSION = "1.0.0"
 RELEASE_STAGE = "dev"
-MILESTONE = "P10.2"
+MILESTONE = "P10.3"
 
 def version_string():
     return VERSION + ("-"+RELEASE_STAGE if RELEASE_STAGE else "")
