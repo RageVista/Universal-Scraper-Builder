@@ -4,6 +4,7 @@ from uuid import uuid4
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QComboBox,QLabel,QPlainTextEdit,
     QLineEdit,QPushButton,QInputDialog,QFileDialog,QMessageBox)
 from ..core.workflow_templates import builtins,from_stages,instantiate,read_template,write_template,validate_template
+from ..core.demo_workflow import demo_stages
 
 class TemplatesDialog(QDialog):
     def __init__(self,builder):
@@ -16,6 +17,9 @@ class TemplatesDialog(QDialog):
         note=QLabel("Structural templates only: field names, types, stage relationships and page limits. Selectors and site-specific rules must be configured again. Loading does not run or save a workflow.")
         note.setWordWrap(True)
         layout.addWidget(note)
+        demo=QPushButton('Load Books to Scrape Demo (preconfigured)')
+        demo.clicked.connect(self.load_demo)
+        layout.addWidget(demo)
         self.library=QComboBox()
         layout.addWidget(self.library)
         self.preview=QPlainTextEdit()
@@ -132,6 +136,16 @@ class TemplatesDialog(QDialog):
             self.status.setText("Custom template deleted.")
         except OSError as exc:
             self.status.setText(str(exc))
+
+    def load_demo(self):
+        stages=demo_stages()
+        if not self.builder.clear_stages():
+            return
+        self.builder.stages=stages
+        self.builder.workflow_name.clear()
+        self.builder.refresh(stages[0].id)
+        self.builder.status.setText('Books demo loaded. Validate Workflow, then Run Full Workflow when ready. Save under a new name if desired.')
+        self.accept()
 
     def load(self):
         _,data=self.library.currentData()

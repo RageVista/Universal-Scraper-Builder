@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushB
     QMessageBox, QPlainTextEdit, QFileDialog, QProgressBar, QDoubleSpinBox)
 from universal_scraper_builder.core.workflow import snapshot, validate_stages, run_workflow, url_fields
 from universal_scraper_builder.core.models import SiteConfig, resolve_preset
+from universal_scraper_builder.core.demo_workflow import configured_url_field_names
 from universal_scraper_builder.core.fetch import validate_url
 from universal_scraper_builder.core.workflow_export import generate_workflow_script, export_workflow
 
@@ -275,7 +276,7 @@ class WorkflowBuilder(QWidget):
             field.clear()
             parent = next((p for p in self.stages if p.id == source.currentData()), None)
             if parent:
-                field.addItems(url_fields(parent.config.selectors))
+                field.addItems(configured_url_field_names(parent.config.selectors))
         source.currentIndexChanged.connect(fields)
         fields()
         field.setCurrentText(s.source_field)
