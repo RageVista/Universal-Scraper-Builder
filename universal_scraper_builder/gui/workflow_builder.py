@@ -161,8 +161,11 @@ class WorkflowBuilder(QWidget):
             config.selectors = {}
             config.record_container = ""
             config.preset = "Custom Website"
-            config.max_pages = 1
+            config.max_pages = self.main.preferences.max_pages
+            config.fetch_mode = self.main.preferences.fetch_mode
             s = snapshot(config, f"Stage {len(self.stages)+1}")
+            s.workers = self.main.preferences.workers
+            s.request_delay = self.main.preferences.request_delay
             if self.stages:
                 s.source_stage = self.stages[-1].id
             self.stages.append(s)
@@ -582,7 +585,7 @@ class WorkflowBuilder(QWidget):
         if self.report is None:
             self.status.setText("Run a workflow first.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export workflow results", "workflow_results.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export workflow results", self.main.default_export_path("workflow_results.json"), "JSON (*.json)")
         if path:
             try:
                 from pathlib import Path
@@ -652,7 +655,7 @@ class WorkflowBuilder(QWidget):
         layout.addWidget(editor, 1)
         bar = QHBoxLayout()
         def save():
-            path, _ = QFileDialog.getSaveFileName(dialog, "Export workflow", "workflow_scraper.py", "Python (*.py)")
+            path, _ = QFileDialog.getSaveFileName(dialog, "Export workflow", self.main.default_export_path("workflow_scraper.py"), "Python (*.py)")
             if path:
                 try:
                     export_workflow(self.stages, path)

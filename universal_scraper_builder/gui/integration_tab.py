@@ -174,7 +174,7 @@ class IntegrationTab(QWidget):
                 self.status.setText("Export cancelled.")
                 return
             path, _ = QFileDialog.getSaveFileName(self, "Export integration draft",
-                "workflow.integration.zip", "Integration ZIP (*.zip)")
+                self.main.default_export_path("workflow.integration.zip"), "Integration ZIP (*.zip)")
             if not path:
                 self.status.setText("Export cancelled.")
                 return

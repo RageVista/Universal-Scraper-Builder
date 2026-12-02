@@ -3,7 +3,10 @@ import json
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent
+from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
+from dataclasses import replace
+from ..core.preferences import load_preferences, save_preferences, export_path
+from .settings_tab import SettingsTab
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -44,6 +47,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Universal Scraper Builder — P9")
         self.resize(1320, 850)
+        self.db_path = Path(db_path).resolve()
+        self.preferences_path = self.db_path.with_name('preferences.json')
+        self.preferences, self.preferences_warning = load_preferences(self.preferences_path)
         self.store = ConfigStore(db_path)
         self.current_page = None
         self.active_preset = "ImageScraper"
@@ -54,6 +60,17 @@ class MainWindow(QMainWindow):
         self._wheel_guard = ComboWheelGuard(self)
         QApplication.instance().installEventFilter(self._wheel_guard)
         self.refresh_sites()
+        if self.preferences.remember_window and self.preferences.geometry:
+            self.restoreGeometry(QByteArray.fromHex(self.preferences.geometry.encode('ascii')))
+        for index in range(self.tabs.count()):
+            if self.tabs.tabText(index) == self.preferences.startup_tab:
+                self.tabs.setCurrentIndex(index)
+                break
+        if self.preferences_warning:
+            self.log(self.preferences_warning)
+
+    def default_export_path(self, filename):
+        return export_path(self.preferences, filename)
 
     def _button(self, label, callback):
         button = QPushButton(label)
@@ -87,11 +104,12 @@ class MainWindow(QMainWindow):
         source.addWidget(self.url, 1)
         self.mode = QComboBox()
         self.mode.addItems(["requests", "selenium"])
+        self.mode.setCurrentText(self.preferences.fetch_mode)
         source.addWidget(self.mode)
         source.addWidget(QLabel("Pages:"))
         self.pages = QSpinBox()
         self.pages.setRange(1, 100)
-        self.pages.setValue(1)
+        self.pages.setValue(self.preferences.max_pages)
         source.addWidget(self.pages)
         self.start_btn = self._button("Analyse URL", self.load_page)
         source.addWidget(self.start_btn)
@@ -126,6 +144,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.diagnostics,"Diagnostics")
         self.integration = IntegrationTab(self)
         self.tabs.addTab(self.integration, "Integration / Export")
+        self.settings = SettingsTab(self)
+        self.tabs.addTab(self.settings, "Settings")
         tab_help = {"HTML Inspector":"Inspect HTML and candidate CSS selectors","Selector Builder":"Configure extraction fields and selectors","Extraction Preview":"Review extracted data","Activity / Errors":"Review activity and errors","Visual Inspector":"Select elements visually","Workflow Builder":"Configure and run multi-stage workflows","Workflow Results":"Review workflow results and relationships","Browser Navigation":"Configure browser navigation","Automatic Website Analysis":"Discover website structure and suggest workflows","Diagnostics":"Inspect snapshots and execution diagnostics","Integration / Export":"Map, validate and review data-only integration drafts"}
         for index in range(self.tabs.count()):
             label = self.tabs.tabText(index)
@@ -531,7 +551,7 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.error(str(exc))
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export scraper", f"{site.name or 'scraper'}.py", "Python (*.py)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export scraper", self.default_export_path(f"{site.name or 'scraper'}.py"), "Python (*.py)")
         if path:
             try:
                 export_script(site, path)
@@ -746,7 +766,7 @@ class MainWindow(QMainWindow):
         if not self.last_results:
             self.log("Run an extraction preview first")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export results", "results." + kind,
+        path, _ = QFileDialog.getSaveFileName(self, "Export results", self.default_export_path("results." + kind),
                                              kind.upper() + " (*." + kind + ")")
         if path:
             try:
@@ -777,4 +797,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Task running", "A background task is still finishing. Close the app after it stops.")
             event.ignore()
             return
+        if self.preferences.remember_window and not self.preferences_warning:
+            try:
+                save_preferences(self.preferences_path, replace(self.preferences, geometry=bytes(self.saveGeometry()).hex()))
+            except (OSError, ValueError) as exc:
+                LOG.warning('Could not save window geometry: %s', exc)
         event.accept()
