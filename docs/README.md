@@ -13,13 +13,16 @@ This section records why features were built, how to reproduce tests, and what w
 | [P5](phases/P05-navigation.md) | Browser navigation | Tested milestone |
 | [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
-| [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merge pending |
-| [P9](phases/P09-gui-settings.md) | GUI improvements and settings | P9.1 in development |
+| [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
+| [P9](phases/P09-gui-settings.md) | GUI improvements and settings | P9.1–P9.7 validated; P9.8 release gate pending |
 | P10 | Release and executable packaging | Planned |
 
 ![Roadmap](images/roadmap.svg)
 
 ## How to read the records
+
+- [P9 validation](releases/P09-validation.md): 283 regression tests and final release gate.
+- [Books demonstration](books-demo.md): repeatable fresh-install test.
 
 - [P8 release validation](releases/P08-validation.md): 207 user-run regression tests and 101 manual checks; offline scope only.
 - [Integration draft guide](integration-drafts.md): export, inspect and simulate receiving-side review.

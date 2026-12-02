@@ -35,6 +35,8 @@ Keep this terminal open. A 404 usually means the server was launched from the wr
 
 Use https://books.toscrape.com/ and its individual book pages. Start with one listing page (20 records), expand to three (60 records), then use 20 child inputs (80 total records). The bounded verifier uses at most two listing pages and three child inputs (43 total records). These are expected counts for the known sandbox; live content may change.
 
+The P9 bundled demonstration uses three listing pages and five child inputs (65 total records); see [fresh-install demo](books-demo.md). The 80-record scenario above is a separate configurable test.
+
 ## Evidence and release gates
 
 Record test ID, date, commit, steps, expected outcome, observed outcome and status (Passed / Failed / Pending / Not applicable). Preserve failure messages and regression fixes. A successful process exit alone does not prove extracted values are correct. Coverage means populated fields, not semantic accuracy. Image URL discovery is not image download or resolution verification.

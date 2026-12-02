@@ -1,6 +1,6 @@
 # P9 — GUI improvements and settings
 
-Status: P9.1–P9.4 validated; P9.5 structural workflow templates implemented, Windows validation pending.
+Status: P9.1–P9.7 user-run evidence recorded; P9.5 template-library checklist incomplete; P9.8 release gate pending.
 Baseline: dev `24e145ab81333ab82dcc5833cc2a7a0da91052a1`, 207 user-confirmed regression tests. P8 offline scope only; no consumer integration changes.
 
 ## Roadmap
@@ -56,4 +56,8 @@ P9.6 user confirmed 273/273 tests in 19.100 seconds and 25/25 manual checks. Mov
 
 ### P9.7 regression correction
 
-The initial P9.7 commit accidentally replaced existing performance.py and test_performance.py. Restore the original diagnostic summary implementation and five diagnostic tests, retaining all ten new rendering helper tests in a distinct test class. Expected total remains 283 after restoration. User reported 274 discovered tests with one import error before correction. Full suite and Windows GUI validation pending.
+The initial P9.7 commit accidentally replaced existing performance.py and test_performance.py. Restore the original diagnostic summary implementation and five diagnostic tests, retaining all ten new rendering helper tests in a distinct test class. Expected total remains 283 after restoration. User reported 274 discovered tests with one import error before correction. User retest passed 283/283 in 19.100 seconds; P9-Q/R/S passed 25/25. No measured speedup claim.
+
+## P9.8 — Final review
+
+See [release validation](../releases/P09-validation.md) and [fresh-install demo](../books-demo.md). Documentation-only increment. Final compile, regression, standalone export parity and template library checks pending. No merge performed.
