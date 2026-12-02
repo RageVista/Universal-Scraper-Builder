@@ -6,6 +6,9 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,QGrou
 from ..core.preferences import Preferences,TABS,save_preferences
 from .appearance_tab import AppearanceTab
 from .tables_tab import TablesTab
+from ..version import APP_NAME, version_string, MILESTONE
+import sys
+import platform
 
 class SettingsTab(QWidget):
     def __init__(self, main):
@@ -79,6 +82,13 @@ class SettingsTab(QWidget):
         tabs.addTab(self.appearance_tab,'Appearance')
         self.tables_tab=TablesTab(main)
         tabs.addTab(self.tables_tab,'Tables')
+        about=QWidget()
+        form=QFormLayout(about)
+        for label,value in [('Application',APP_NAME),('Version',version_string()),('Milestone',MILESTONE),('Runtime','Packaged' if getattr(sys,'frozen',False) else 'Python source'),('Python',platform.python_version()),('Data directory',str(main.db_path.parent))]:
+            field=QLineEdit(value)
+            field.setReadOnly(True)
+            form.addRow(label,field)
+        tabs.addTab(about,'About')
 
     def populate(self,p):
         self.remember.setChecked(p.remember_window)

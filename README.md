@@ -1,4 +1,4 @@
-# Universal Scraper Builder — P9
+# Universal Scraper Builder — P10 development
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
@@ -27,6 +27,8 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 - [P9 release validation](docs/releases/P09-validation.md)
 - [Fresh-install Books demonstration](docs/books-demo.md)
 
+- [P10 packaging roadmap](docs/phases/P10-release-packaging.md)
+
 ## Setup (Windows PowerShell)
 
 ```powershell
@@ -38,6 +40,8 @@ python main.py
 ```
 
 Selenium requires Chrome and a compatible driver (normally Selenium Manager). Requests is the default.
+
+Check the source application version without opening the GUI: `python main.py --version`.
 
 ## Run regression tests
 

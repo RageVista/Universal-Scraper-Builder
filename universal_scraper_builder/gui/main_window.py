@@ -5,6 +5,7 @@ from time import perf_counter
 from ..core.performance import elapsed_ms, preview_refresh_due
 from .batch_updates import batch_updates
 from pathlib import Path
+from ..version import window_title
 
 from PySide6.QtCore import Qt, QThread, QUrl, QObject, QEvent, QByteArray
 from dataclasses import replace
@@ -52,7 +53,7 @@ class ComboWheelGuard(QObject):
 class MainWindow(QMainWindow):
     def __init__(self, db_path: Path):
         super().__init__()
-        self.setWindowTitle("Universal Scraper Builder — P9")
+        self.setWindowTitle(window_title())
         self.resize(1320, 850)
         self.db_path = Path(db_path).resolve()
         self.preferences_path = self.db_path.with_name('preferences.json')

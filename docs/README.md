@@ -14,8 +14,8 @@ This section records why features were built, how to reproduce tests, and what w
 | [P6](phases/P06-automatic-analysis.md) | Automatic website analysis | Tested milestone |
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
 | [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
-| [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; approved for dev promotion |
-| P10 | Release and executable packaging | Planned |
+| [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
+| [P10](phases/P10-release-packaging.md) | Release and executable packaging | P10.1 in validation |
 
 ![Roadmap](images/roadmap.svg)
 
