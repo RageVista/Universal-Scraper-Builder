@@ -2,7 +2,7 @@
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** P9 — GUI improvements, settings, templates, history and responsiveness. User-run Windows regression: 283 tests passed; final release gate passed; approved for dev promotion. P8 merged into dev. Actual external consumer integration is not implemented.
+**Current milestone:** P10.5 — Windows release candidate preparation. Phase 9 merged into dev; 307 tests confirmed through P10.3. Final validation pending; no public release.
 
 ## Documentation
 
@@ -46,6 +46,10 @@ Check the source application version without opening the GUI: `python main.py --
 Build a Windows development executable: [Windows build guide](docs/windows-build.md).
 
 [Isolated Windows smoke testing](docs/clean-windows-test.md)
+
+[Windows user guide](docs/windows-user-guide.md) · [P10 validation](docs/releases/P10-validation.md)
+
+Create a local candidate after rebuilding: `python scripts/package_release.py`.
 
 ## Run regression tests
 

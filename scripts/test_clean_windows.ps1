@@ -29,7 +29,7 @@ function Invoke-VersionCheck {
     }
     $Process.Refresh()
     $Text = (Get-Content -LiteralPath $Out -Raw).Trim()
-    if ($Process.ExitCode -ne 0 -or $Text -notmatch "^Universal Scraper Builder \d+\.\d+\.\d+(-[A-Za-z0-9.-]+)? \(P10\.4\)$") {
+    if ($Process.ExitCode -ne 0 -or $Text -notmatch "^Universal Scraper Builder \d+\.\d+\.\d+(-[A-Za-z0-9.-]+)? \(P10\.[45]\)$") {
         throw "Version check failed: $Text. See $Err"
     }
     if (Test-Path -LiteralPath $Data) { throw "Version check unexpectedly created test data." }

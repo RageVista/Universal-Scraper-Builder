@@ -35,3 +35,7 @@ P10.3 user confirmed 307/307 regression tests, compilation, and all 26 functiona
 ## P10.4
 
 Added a relocated same-machine smoke runner with isolated data, separate working directory, reduced PATH and cleared Python/Qt variables, bounded version check and two interactive GUI launches. Retains test files and restores process environment. Six static regression checks, expected 313. Independent Windows machine or Sandbox test remains separate; no claim of clean-machine compatibility until actually run. See [clean Windows test](../clean-windows-test.md). No changes to storage migration or packaging mode.
+
+## P10.5
+
+Local unsigned release candidate 1.0.0-rc.1; package script checks clean tree and executable version, creates ZIP with user guide and manifest, verifies archive content and generates SHA-256 sidecar. Six new synthetic tests, expected 319. P10.4 results not supplied; carry forward final isolated smoke run. No release publication or branch promotion. See [validation record](../releases/P10-validation.md).
