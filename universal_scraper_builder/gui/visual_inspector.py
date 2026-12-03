@@ -7,7 +7,7 @@ LOG = logging.getLogger(__name__)
 from PySide6.QtCore import QUrl, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QLineEdit,
-    QComboBox, QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
+    QComboBox, QPlainTextEdit, QSplitter, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QCheckBox,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -117,9 +117,10 @@ class VisualInspector(QWidget):
     message = Signal(str)
     container_assigned = Signal(str)
 
-    def __init__(self, url_provider, parent=None):
+    def __init__(self, url_provider, parent=None, *, custom_fields=False):
         super().__init__(parent)
         self.url_provider = url_provider
+        self.custom_fields = custom_fields
         self.active = False
         self.pending = False
         self.generation = 0
@@ -188,6 +189,7 @@ class VisualInspector(QWidget):
         container_button = QPushButton("Use as Record Container")
         container_button.clicked.connect(self.assign_container)
         form.addWidget(container_button)
+        container_button.setVisible(not custom_fields)
         self.tag_label = QLabel("HTML tag: —")
         form.addWidget(self.tag_label)
         self.count_label = QLabel("Matches: —")
@@ -203,7 +205,7 @@ class VisualInspector(QWidget):
         form.addWidget(QLabel("Extract attribute"))
         self.attribute = QComboBox()
         self.attribute.setEditable(True)
-        self.attribute.addItems(["auto", "text"])
+        self.attribute.addItems(["text"] if self.custom_fields else ["auto", "text"])
         form.addWidget(self.attribute)
         form.addWidget(QLabel("Selected element value"))
         self.value = QPlainTextEdit()
@@ -211,13 +213,27 @@ class VisualInspector(QWidget):
         self.value.setMaximumHeight(85)
         form.addWidget(self.value)
         self.attribute.currentTextChanged.connect(self.update_value)
-        form.addWidget(QLabel("Assign to field"))
         self.role = QComboBox()
-        self.role.addItems(ROLES)
-        form.addWidget(self.role)
-        assign = QPushButton("Assign Selector")
-        assign.clicked.connect(self.assign)
-        form.addWidget(assign)
+        if custom_fields:
+            self.role.hide()
+            self.field_name = QLineEdit()
+            self.field_name.setPlaceholderText("e.g. product_name")
+            self.field_name.setClearButtonEnabled(True)
+            self.resolve_urls = QCheckBox("Resolve relative URLs")
+            form.addWidget(QLabel("New field name"))
+            form.addWidget(self.field_name)
+            form.addWidget(self.resolve_urls)
+            self.field_name.returnPressed.connect(self.assign)
+            self.attribute.currentTextChanged.connect(
+                lambda attr: self.resolve_urls.setChecked(attr in ("href", "src", "data-src", "data-url", "data-original", "data-full")))
+        else:
+            form.addWidget(QLabel("Assign to field"))
+            self.role.addItems(ROLES)
+            form.addWidget(self.role)
+        self.assign_button = QPushButton("Add Field" if custom_fields else "Assign Selector")
+        self.assign_button.clicked.connect(self.assign)
+        self.assign_button.setEnabled(not custom_fields)
+        form.addWidget(self.assign_button)
         split.addWidget(panel)
         split.setSizes([850, 400])
         layout.addWidget(split, 1)
@@ -275,6 +291,8 @@ class VisualInspector(QWidget):
         self.inspect_button.setChecked(False)
         self.inspect_button.blockSignals(False)
         self.inspect_button.setEnabled(False)
+        if self.custom_fields:
+            self.assign_button.setEnabled(False)
         self.status.setText(f"Browser renderer exited ({code}). Reload to retry.")
         LOG.error("Visual inspector: renderer terminated: %s, exit code %s", status, code)
 
@@ -297,6 +315,9 @@ class VisualInspector(QWidget):
         self.selector.clear()
         self.details.setRowCount(0)
         self.selected_data = {}
+        if self.custom_fields:
+            self.assign_button.setEnabled(False)
+            self.field_name.clear()
         self.attribute.clear()
         self.attribute.addItems(["auto", "text"])
         self.value.clear()
@@ -355,7 +376,7 @@ class VisualInspector(QWidget):
             return
         self.last_result = raw
         self.selector.setText(result["selector"])
-        previous_attribute = self.attribute.currentText() if self.selected_data.get("hierarchy") == result.get("hierarchy") else "auto"
+        previous_attribute = self.attribute.currentText() if self.selected_data.get("hierarchy") == result.get("hierarchy") else ("text" if self.custom_fields else "auto")
         self.selected_data = result
         self.hierarchy.setText(result.get("hierarchy", ""))
         self.tag_label.setText("HTML tag: " + result["tag"])
@@ -363,12 +384,14 @@ class VisualInspector(QWidget):
         rows = [("text", result["text"])] + list(result["attributes"].items())
         self.details.setRowCount(len(rows))
         self.attribute.clear()
-        self.attribute.addItems(["auto"] + [name for name, _ in rows])
+        self.attribute.addItems(([] if self.custom_fields else ["auto"]) + [name for name, _ in rows])
         for i, (name, value) in enumerate(rows):
             self.details.setItem(i, 0, QTableWidgetItem(name))
             self.details.setItem(i, 1, QTableWidgetItem(value))
-        self.attribute.setCurrentText(previous_attribute if self.attribute.findText(previous_attribute) >= 0 else "auto")
+        self.attribute.setCurrentText(previous_attribute if self.attribute.findText(previous_attribute) >= 0 else ("text" if self.custom_fields else "auto"))
         self.update_value()
+        if self.custom_fields:
+            self.assign_button.setEnabled(True)
         self.status.setText(f'{result["count"]} matching elements')
 
     def choose_attribute(self, row, _column):

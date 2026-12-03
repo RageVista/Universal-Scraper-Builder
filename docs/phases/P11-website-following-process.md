@@ -7,3 +7,7 @@ P11.1: independent tab with URL, Requests/Selenium selection, lazy embedded Visu
 Next: editable ordered actions, saved process drafts, follow-link stages and record grouping, then workflow integration and export validation. No changes to existing workflow formats.
 
 Manual: load Books sandbox, enable Inspect Elements, select price, Assign Selector, name price, choose text; select book link, name book_url, href with resolve URLs; test Requests then Selenium, review values, generate/export script and execute separately. Check invalid names/duplicate protection, removal/clear, cancellation and existing tabs.
+
+### P11.1 UI correction
+
+User screenshot showed inherited predefined field dropdown. Custom capture mode now replaces it with inline New field name, Resolve relative URLs and Add Field; hides unused record-container button; defaults to text and uses selected attribute. Existing Visual Inspector keeps its original roles and assignment. Add Field disabled until a selection is received and after navigation or renderer termination. Naming errors retain entered name for correction; successful capture clears name only. Added one core test for extracting two attributes from one element (330 total expected). Windows validation pending.

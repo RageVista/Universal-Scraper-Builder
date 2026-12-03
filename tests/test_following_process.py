@@ -40,3 +40,8 @@ class FollowingProcessTests(unittest.TestCase):
     def test_no_fields(self):
         with self.assertRaises(ValueError):
             make_config(URL, "requests", [])
+
+    def test_distinct_attributes_same_element(self):
+        fields = [validate_field("book_name", "h3 a"), validate_field("book_url", "h3 a", "href", True)]
+        config = make_config(URL, "requests", fields)
+        self.assertEqual(extract_named(HTML, URL, config["fields"]), {"book_name": ["Book"], "book_url": ["https://example.com/book"]})

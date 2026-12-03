@@ -6,19 +6,22 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QPlainTextEdit, QSplitter, QFileDialog, QMessageBox,
-    QInputDialog, QCheckBox, QDialog, QFormLayout, QDialogButtonBox)
+    )
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
 from .visual_inspector import VisualInspector
 
 class CaptureInspector(VisualInspector):
-    captured = Signal(str, str, str)
+    captured = Signal(str, str, str, str, bool)
+
+    def __init__(self, url_provider, parent=None):
+        super().__init__(url_provider, parent, custom_fields=True)
 
     def assign(self):
         if not self.inspect_button.isEnabled() or not self.selected_data:
             self.status.setText("Click an element on the loaded page first.")
             return
-        self.captured.emit(self.selector.text(), self.attribute.currentText(), self.browser.url().toString())
+        self.captured.emit(self.field_name.text(), self.selector.text(), self.attribute.currentText(), self.browser.url().toString(), self.resolve_urls.isChecked())
 
     def assign_container(self):
         self.status.setText("Record grouping is not part of this single-page draft yet.")
@@ -70,7 +73,7 @@ class FollowingProcessTab(QWidget):
         for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button):
             bar.addWidget(w, 1 if w is self.url else 0)
         layout.addLayout(bar)
-        note = QLabel("Load a visual preview, enable Inspect Elements, click an element, then Assign Selector to name it. Test Fields uses the selected Requests/Selenium method, not the embedded browser session.")
+        note = QLabel("Load a visual preview, enable Inspect Elements, click an element, choose its attribute, enter New field name and click Add Field. Test Fields uses the selected Requests/Selenium method, not the embedded browser session.")
         note.setWordWrap(True)
         layout.addWidget(note)
         split = QSplitter()
@@ -143,32 +146,14 @@ class FollowingProcessTab(QWidget):
             self.preview_layout.addWidget(self.inspector)
         self.inspector.navigate(url)
 
-    def capture(self, selector, attribute, url):
+    def capture(self, name, selector, attribute, url, as_url):
         if self.thread is not None:
             return
         if self.fields and url != self.bound_url:
             self.status.setText("Page changed. Clear fields before capturing from a different URL.")
             return
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Name selected element")
-        form = QFormLayout(dialog)
-        name = QLineEdit()
-        name.setPlaceholderText("product_name")
-        attr = QLineEdit("text" if attribute == "auto" else attribute)
-        absolute = QCheckBox("Resolve relative URLs")
-        absolute.setChecked(attr.text() in ("href", "src", "data-src", "data-url"))
-        form.addRow("Field name", name)
-        form.addRow("CSS selector", QLabel(selector))
-        form.addRow("Extract", attr)
-        form.addRow(absolute)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        form.addRow(buttons)
-        if dialog.exec() != QDialog.Accepted:
-            return
         try:
-            field = validate_field(name.text(), selector, attr.text(), absolute.isChecked())
+            field = validate_field(name, selector, attribute, as_url)
             if any(f.name == field.name for f in self.fields):
                 raise ValueError("This field name already exists.")
             make_config(url, self.mode.currentData(), self.fields + [field])
@@ -178,6 +163,8 @@ class FollowingProcessTab(QWidget):
         self.bound_url = url
         self.fields.append(field)
         self.refresh()
+        self.inspector.field_name.clear()
+        self.inspector.status.setText(f'Added field: {field.name}. Click another element or choose another attribute.')
 
     def refresh(self):
         self.table.setRowCount(len(self.fields))
