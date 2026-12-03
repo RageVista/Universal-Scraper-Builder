@@ -117,7 +117,7 @@ class VisualInspector(QWidget):
     message = Signal(str)
     container_assigned = Signal(str)
 
-    def __init__(self, url_provider, parent=None, *, custom_fields=False):
+    def __init__(self, url_provider, parent=None, *, custom_fields=False, external_panel=False):
         super().__init__(parent)
         self.url_provider = url_provider
         self.custom_fields = custom_fields
@@ -160,7 +160,7 @@ class VisualInspector(QWidget):
         self.browser.loadProgress.connect(self.loading_progress)
         self.browser.page().renderProcessTerminated.connect(self.renderer_terminated)
         split.addWidget(self.browser)
-        panel = QWidget()
+        panel = self.inspector_panel = QWidget()
         form = QVBoxLayout(panel)
         self.status = QLabel("Load a website, enable inspection, then click an element.")
         self.status.setWordWrap(True)
@@ -234,8 +234,14 @@ class VisualInspector(QWidget):
         self.assign_button.clicked.connect(self.assign)
         self.assign_button.setEnabled(not custom_fields)
         form.addWidget(self.assign_button)
-        split.addWidget(panel)
-        split.setSizes([850, 400])
+        if not external_panel:
+            split.addWidget(panel)
+            split.setSizes([850, 400])
+        else:
+            panel.hide()
+            self.load_button.hide()
+            self.address.hide()
+            go.hide()
         layout.addWidget(split, 1)
         self.timer = QTimer(self)
         self.timer.setInterval(250)

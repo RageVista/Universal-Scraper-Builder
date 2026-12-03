@@ -11,3 +11,7 @@ Manual: load Books sandbox, enable Inspect Elements, select price, Assign Select
 ### P11.1 UI correction
 
 User screenshot showed inherited predefined field dropdown. Custom capture mode now replaces it with inline New field name, Resolve relative URLs and Add Field; hides unused record-container button; defaults to text and uses selected attribute. Existing Visual Inspector keeps its original roles and assignment. Add Field disabled until a selection is received and after navigation or renderer termination. Naming errors retain entered name for correction; successful capture clears name only. Added one core test for extracting two attributes from one element (330 total expected). Windows validation pending.
+
+### P11.1 compact layout
+
+Combined inspector and captured fields into one resizable right sidebar with Inspect, Fields (count), Results and Python tabs. Website preview occupies the remaining space; duplicate browser address/load controls hidden in this mode. Inspect stays selected after capture, field count updates, test and generation switch to Results and Python respectively. Separate results and code views invalidate on draft changes. Stop available on Results during background test. Original Visual Inspector defaults unchanged. Existing 330 tests expected; Windows GUI layout validation pending.
