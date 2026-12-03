@@ -1,4 +1,4 @@
-"""Create a local, unsigned Windows release candidate from an existing build."""
+"""Create a local, unsigned Windows release package from an existing build."""
 import argparse
 import hashlib
 import json
@@ -100,7 +100,7 @@ def main():
     archive, checksum = create_package(args.bundle,args.output,revision)
     print(archive)
     print(checksum)
-    print("Local unsigned release candidate; validate extracted ZIP before publication.")
+    print("Local unsigned release package; validate extracted ZIP before publication.")
     return 0
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
-# Universal Scraper Builder — P10 development
+# Universal Scraper Builder — 1.0.0
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** P10.5 — Windows release candidate preparation. Phase 9 merged into dev; 319 tests and 20/20 final checks passed; approved for dev promotion. No public release.
+**Current milestone:** Phase 10 RC validated and merged into dev. Final 1.0.0 identity prepared; final build verification pending. No public release.
 
 ## Documentation
 
@@ -49,7 +49,7 @@ Build a Windows development executable: [Windows build guide](docs/windows-build
 
 [Windows user guide](docs/windows-user-guide.md) · [P10 validation](docs/releases/P10-validation.md)
 
-Create a local candidate after rebuilding: `python scripts/package_release.py`.
+Create a local distribution after rebuilding: `python scripts/package_release.py`.
 
 ## Run regression tests
 

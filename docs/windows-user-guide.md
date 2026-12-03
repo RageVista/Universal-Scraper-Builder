@@ -1,6 +1,6 @@
-# Universal Scraper Builder — Windows release candidate
+# Universal Scraper Builder — Windows 1.0.0
 
-Extract the entire ZIP into a writable folder. Keep UniversalScraperBuilder.exe and _internal together. Double-click the executable or launch from PowerShell. This is an unsigned 64-bit Windows development candidate with diagnostic console, not an installer. Do not bypass Windows security warnings for untrusted downloads.
+Extract the entire ZIP into a writable folder. Keep UniversalScraperBuilder.exe and _internal together. Double-click the executable or launch from PowerShell. This is an unsigned 64-bit Windows distribution with diagnostic console, not an installer. Do not bypass Windows security warnings for untrusted downloads.
 
 Python is bundled for the GUI; exported standalone scripts require their own Python and dependencies. Selenium requires Chrome and may need network access for a driver. Requests and Visual Inspector are available separately.
 

@@ -25,7 +25,7 @@ class CleanWindowsPackagingTests(unittest.TestCase):
         self.assertIn("$Process.ExitCode", self.script)
         self.assertIn("[System.Diagnostics.Process]::Start($Info)", self.script)
         self.assertIn("ReadToEndAsync()", self.script)
-        self.assertIn('$Text -cne "Universal Scraper Builder 1.0.0-rc.1 (P10.5)"', self.script)
+        self.assertIn('$Text -cne "Universal Scraper Builder 1.0.0 (P10.5)"', self.script)
         self.assertNotIn("$Process.Refresh()", self.script)
     def test_browser_option(self):
         self.assertIn("--browser-software", self.script)

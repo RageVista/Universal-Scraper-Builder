@@ -13,7 +13,7 @@ The spec uses PyInstaller Qt hooks, explicit WebEngine imports, Selenium package
 
 ## Smoke test
 
-Close source application first. Launch the EXE from PowerShell; Settings About should report Packaged and version 1.0.0-dev (P10.4). Record actual data directory; P10.3 uses a shared stable path. See [application data](application-data.md) for first-run legacy copy. Use bundled Books demo for fresh data; validate/run 65 records and zero errors. Test Visual Inspector on public sandbox; test Selenium on authorized sandbox if Chrome installed. Verify export, close/reopen and capture console errors. Data path migration is implemented; see the [isolated Windows test](clean-windows-test.md).
+Close source application first. Launch the EXE from PowerShell; Settings About should report Packaged and version 1.0.0 (P10.5). Record actual data directory; P10.3 uses a shared stable path. See [application data](application-data.md) for first-run legacy copy. Use bundled Books demo for fresh data; validate/run 65 records and zero errors. Test Visual Inspector on public sandbox; test Selenium on authorized sandbox if Chrome installed. Verify export, close/reopen and capture console errors. Data path migration is implemented; see the [isolated Windows test](clean-windows-test.md).
 
 PyInstaller documentation: https://pyinstaller.org/en/stable/usage.html and https://pyinstaller.org/en/stable/hooks.html.
 
