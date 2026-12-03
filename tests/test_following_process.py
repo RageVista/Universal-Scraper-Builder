@@ -45,3 +45,41 @@ class FollowingProcessTests(unittest.TestCase):
         fields = [validate_field("book_name", "h3 a"), validate_field("book_url", "h3 a", "href", True)]
         config = make_config(URL, "requests", fields)
         self.assertEqual(extract_named(HTML, URL, config["fields"]), {"book_name": ["Book"], "book_url": ["https://example.com/book"]})
+
+
+class ProcessPlanTests(unittest.TestCase):
+    def test_directory_detail_and_pagination(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages
+        from universal_scraper_builder.core.workflow import run_workflow
+        from universal_scraper_builder.core.fetch import FetchedPage
+        from threading import Event
+        root = PageDraft("Directory", URL, fields=[validate_field("book_url", "h3 a", "href", True)], container="article", next_selector="a.next", max_pages=2)
+        child = PageDraft("Details", "https://example.com/book", fields=[validate_field("title", "h1")], source_field="book_url")
+        def fetcher(url, mode, **kwargs):
+            pages = {URL: HTML + '<a class="next" href="/page2">Next</a>', "https://example.com/page2": '<article><h3><a href="/book2">Book 2</a></h3></article>', "https://example.com/book": "<h1>Book 1</h1>", "https://example.com/book2": "<h1>Book 2</h1>"}
+            return FetchedPage(url, pages[url], 200, mode)
+        stages = build_stages([root, child])
+        for stage in stages:
+            stage.request_delay = 0
+        report = run_workflow(stages, Event(), fetcher=fetcher)
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual([len(s["records"]) for s in report["stages"]], [2, 2])
+        self.assertEqual(report["stages"][1]["records"][0]["parent_id"], report["stages"][0]["records"][0]["id"])
+
+    def test_missing_next_link(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages
+        with self.assertRaises(ValueError):
+            build_stages([PageDraft("Directory", URL, fields=[validate_field("title", "h3")], max_pages=2)])
+
+    def test_invalid_source_field(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages
+        root = PageDraft("Directory", URL, fields=[validate_field("title", "h3")])
+        child = PageDraft("Details", URL, fields=[validate_field("title", "h1")], source_field="title")
+        with self.assertRaises(ValueError):
+            build_stages([root, child])
+
+    def test_process_export_compiles(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages
+        from universal_scraper_builder.core.workflow_export import generate_workflow_script
+        root = PageDraft("Directory", URL, fields=[validate_field("title", "h3")], container="article")
+        compile(generate_workflow_script(build_stages([root])), "export.py", "exec")

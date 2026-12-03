@@ -15,3 +15,7 @@ User screenshot showed inherited predefined field dropdown. Custom capture mode 
 ### P11.1 compact layout
 
 Combined inspector and captured fields into one resizable right sidebar with Inspect, Fields (count), Results and Python tabs. Website preview occupies the remaining space; duplicate browser address/load controls hidden in this mode. Inspect stays selected after capture, field count updates, test and generation switch to Results and Python respectively. Separate results and code views invalidate on draft changes. Stop available on Results during background test. Original Visual Inspector defaults unchanged. Existing 330 tests expected; Windows GUI layout validation pending.
+
+### Guided process prototype
+
+Compact sidebar already present at f9c8971. Added Process tab with repeating ancestor suggestions (heuristic, explicit selection), record container highlighting, next-link capture and bounded pagination, one linked detail stage opened from a selected href example, stage switching, ordered read-only process summary, full workflow test/export using existing engine. Directory pagination completes before detail jobs; no per-record interleaving yet. Select record-relative CSS selectors (e.g. h3 > a) and verify results; automatic selector rebasing and saved drafts not implemented. Default one worker and one-second request start delay, five detail inputs, one page until pagination configured. Four tests added (334 expected); Windows GUI and runtime tests pending. Existing stable branches untouched.

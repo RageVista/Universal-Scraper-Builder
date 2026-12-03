@@ -6,14 +6,25 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QPlainTextEdit, QSplitter, QFileDialog, QMessageBox,
-    QTabWidget, QScrollArea,
+    QTabWidget, QScrollArea, QSpinBox,
     )
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
 from .visual_inspector import VisualInspector
+from ..core.process_plan import PageDraft, build_stages, describe_plan
+from ..core.workflow import run_workflow
+from ..core.workflow_export import generate_workflow_script
+from urllib.parse import urljoin
 
 class CaptureInspector(VisualInspector):
     captured = Signal(str, str, str, str, bool)
+    candidates = Signal(object)
+
+    def receive(self, raw, generation):
+        previous = self.last_result
+        super().receive(raw, generation)
+        if self.last_result != previous and self.selected_data:
+            self.candidates.emit(self.selected_data.get('containers', []))
 
     def __init__(self, url_provider, parent=None):
         super().__init__(url_provider, parent, custom_fields=True, external_panel=True)
@@ -40,11 +51,8 @@ class FollowingTestWorker(QObject):
     @Slot()
     def run(self):
         try:
-            page = fetch(self.config["url"], self.config["mode"], cancel=self.cancelled)
-            if not self.cancelled.is_set():
-                data = extract_named(page.html, page.url, self.config["fields"])
-                if not self.cancelled.is_set():
-                    self.result.emit({"url": page.url, "data": data})
+            report = run_workflow(self.config, self.cancelled)
+            self.result.emit(report)
         except InterruptedError:
             pass
         except Exception as exc:
@@ -58,6 +66,8 @@ class FollowingProcessTab(QWidget):
         self.main = main
         self.fields = []
         self.bound_url = ""
+        self.drafts = [PageDraft("Directory")]
+        self.active_stage = 0
         self.thread = None
         self.worker = None
         self.inspector = None
@@ -139,13 +149,183 @@ class FollowingProcessTab(QWidget):
         self.code_output.setReadOnly(True)
         code_layout.addWidget(self.code_output, 1)
         self.sidebar.addTab(code_panel, "Python")
+        plan_panel = QWidget()
+        plan = QVBoxLayout(plan_panel)
+        self.stage_choice = QComboBox()
+        self.stage_choice.addItem("1. Directory")
+        self.stage_choice.currentIndexChanged.connect(self.switch_stage)
+        plan.addWidget(QLabel("Page / stage"))
+        plan.addWidget(self.stage_choice)
+        self.container_choices = QComboBox()
+        self.container_choices.setEditable(True)
+        self.container_choices.addItem("")
+        plan.addWidget(QLabel("Repeating record candidates (inspect a book first)"))
+        plan.addWidget(self.container_choices)
+        self.use_container = QPushButton("Use repeating record / for loop")
+        self.use_container.clicked.connect(self.set_container)
+        plan.addWidget(self.use_container)
+        self.clear_container = QPushButton("Use whole page instead")
+        self.clear_container.clicked.connect(self.unset_container)
+        plan.addWidget(self.clear_container)
+        self.next_button = QPushButton("Use selected link as Next Page")
+        self.next_button.clicked.connect(self.set_next)
+        plan.addWidget(self.next_button)
+        self.pages = QSpinBox()
+        self.pages.setRange(1, 100)
+        self.pages.valueChanged.connect(self.set_limits)
+        plan.addWidget(QLabel("Maximum pages (per input)"))
+        plan.addWidget(self.pages)
+        self.clear_next = QPushButton("Remove pagination")
+        self.clear_next.clicked.connect(self.unset_next)
+        plan.addWidget(self.clear_next)
+        self.follow_field = QComboBox()
+        plan.addWidget(QLabel("Directory URL field to follow"))
+        plan.addWidget(self.follow_field)
+        self.detail_button = QPushButton("Add detail page / open selected example")
+        self.detail_button.clicked.connect(self.add_detail)
+        plan.addWidget(self.detail_button)
+        self.inputs = QSpinBox()
+        self.inputs.setRange(1, 1000)
+        self.inputs.setValue(5)
+        self.inputs.valueChanged.connect(self.set_limits)
+        plan.addWidget(QLabel("Maximum detail inputs"))
+        plan.addWidget(self.inputs)
+        self.plan_output = QPlainTextEdit()
+        self.plan_output.setReadOnly(True)
+        plan.addWidget(self.plan_output, 1)
+        self.run_plan = QPushButton("Test Full Process")
+        self.run_plan.clicked.connect(self.test)
+        plan.addWidget(self.run_plan)
+        self.sidebar.addTab(plan_panel, "Process")
+        self.plan_panel = plan_panel
+        self.update_plan()
         split.addWidget(self.sidebar)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 1)
         split.setSizes([950, 350])
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
-        self.mode.currentIndexChanged.connect(self.invalidate)
+        self.mode.currentIndexChanged.connect(self.mode_changed)
+
+    def mode_changed(self, *_args):
+        self.drafts[self.active_stage].mode = self.mode.currentData()
+        self.invalidate()
+        self.update_plan()
+
+    def update_plan(self):
+        self.plan_output.setPlainText(describe_plan(self.drafts))
+        old = self.follow_field.currentText()
+        self.follow_field.clear()
+        self.follow_field.addItems([f.name for f in self.drafts[0].fields if f.as_url and f.attribute == "href"])
+        if old:
+            self.follow_field.setCurrentText(old)
+        self.detail_button.setEnabled(self.active_stage == 0 and len(self.drafts) == 1)
+        d = self.drafts[self.active_stage]
+        self.pages.blockSignals(True)
+        self.pages.setValue(d.max_pages)
+        self.pages.blockSignals(False)
+        self.inputs.blockSignals(True)
+        self.inputs.setValue(d.max_inputs)
+        self.inputs.blockSignals(False)
+        self.inputs.setEnabled(self.active_stage == 1)
+
+    def show_candidates(self, rows):
+        self.container_choices.clear()
+        for row in rows:
+            self.container_choices.addItem(row["selector"] + "  (" + str(row["count"]) + " matches)", row["selector"])
+        if not rows:
+            self.container_choices.addItem("")
+
+    def set_container(self):
+        try:
+            from soupsieve import compile as compile_selector
+            selector = self.container_choices.currentData() if self.container_choices.currentText() == self.container_choices.itemText(self.container_choices.currentIndex()) else self.container_choices.currentText()
+            if not selector:
+                raise ValueError("Inspect a repeating item first.")
+            compile_selector(selector)
+            self.drafts[self.active_stage].container = selector
+            self.invalidate()
+            self.update_plan()
+            if self.inspector:
+                self.inspector.selector.setText(selector)
+                self.inspector.highlight()
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def unset_container(self):
+        self.drafts[self.active_stage].container = ""
+        self.invalidate()
+        self.update_plan()
+
+    def selected_link(self):
+        if not self.inspector or not self.inspector.inspect_button.isEnabled() or not self.inspector.selected_data.get("attributes", {}).get("href"):
+            raise ValueError("Inspect a link with an href first.")
+        if self.bound_url != self.inspector.browser.url().toString():
+            raise ValueError("Return to the current draft page first.")
+        return self.inspector.selected_data["attributes"]["href"]
+
+    def set_next(self):
+        try:
+            self.selected_link()
+            selector = self.inspector.selector.text().strip()
+            from soupsieve import compile as compile_selector
+            compile_selector(selector)
+            self.drafts[self.active_stage].next_selector = selector
+            self.drafts[self.active_stage].max_pages = max(2, self.pages.value())
+            self.invalidate()
+            self.update_plan()
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def unset_next(self):
+        d = self.drafts[self.active_stage]
+        d.next_selector = ""
+        d.max_pages = 1
+        self.invalidate()
+        self.update_plan()
+
+    def set_limits(self, *_args):
+        d = self.drafts[self.active_stage]
+        d.max_pages = self.pages.value()
+        d.max_inputs = self.inputs.value()
+        self.invalidate()
+        self.update_plan()
+
+    def add_detail(self):
+        try:
+            if self.active_stage != 0 or len(self.drafts) != 1:
+                raise ValueError("Only one detail stage is supported for now.")
+            name = self.follow_field.currentText()
+            field = next((f for f in self.fields if f.name == name and f.as_url and f.attribute == "href"), None)
+            if not field:
+                raise ValueError("Capture a book URL field using href and Resolve relative URLs.")
+            href = self.selected_link()
+            if self.inspector.selected_data.get("selector") != field.selector:
+                raise ValueError("Inspect an example of the chosen URL field again.")
+            url = validate_url(urljoin(self.bound_url, href))
+            self.drafts.append(PageDraft("Details", url=url, mode=self.mode.currentData(), source_field=name))
+            self.stage_choice.addItem("2. Details")
+            self.stage_choice.setCurrentIndex(1)
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def switch_stage(self, index):
+        if not 0 <= index < len(self.drafts):
+            return
+        self.active_stage = index
+        draft = self.drafts[index]
+        self.fields = draft.fields
+        self.bound_url = draft.url
+        self.url.setText(draft.url)
+        self.mode.blockSignals(True)
+        self.mode.setCurrentIndex(self.mode.findData(draft.mode))
+        self.mode.blockSignals(False)
+        self.container_choices.clear()
+        self.container_choices.addItem(draft.container)
+        self.refresh()
+        if self.inspector and draft.url:
+            self.inspector.navigate(draft.url)
+            self.sidebar.setCurrentIndex(0)
 
     def invalidate(self, *_args):
         self.output.clear()
@@ -162,13 +342,29 @@ class FollowingProcessTab(QWidget):
             return
         if self.fields and QMessageBox.question(self, "Replace draft?", "Loading a new page clears captured fields. Continue?") != QMessageBox.Yes:
             return
-        self.fields.clear()
-        self.bound_url = ""
+        if self.active_stage == 0 and len(self.drafts) > 1:
+            if QMessageBox.question(self, "Replace directory?", "Loading a different directory removes the detail stage. Continue?") != QMessageBox.Yes:
+                return
+            self.drafts = [PageDraft("Directory")]
+            self.stage_choice.blockSignals(True)
+            self.stage_choice.clear()
+            self.stage_choice.addItem("1. Directory")
+            self.stage_choice.blockSignals(False)
+        draft = self.drafts[self.active_stage]
+        draft.fields.clear()
+        draft.container = ""
+        draft.next_selector = ""
+        draft.max_pages = 1
+        draft.url = url
+        draft.mode = self.mode.currentData()
+        self.fields = draft.fields
+        self.bound_url = url
         self.refresh()
         if self.inspector is None:
             self.placeholder.hide()
             self.inspector = CaptureInspector(self.url.text, self)
             self.inspector.captured.connect(self.capture)
+            self.inspector.candidates.connect(self.show_candidates)
             self.preview_layout.addWidget(self.inspector)
             self.capture_scroll.setWidget(self.inspector.inspector_panel)
             self.inspector.inspector_panel.show()
@@ -189,7 +385,11 @@ class FollowingProcessTab(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
             return
+        if field.name == 'next_page':
+            self.status.setText('Use the Process tab Next Page control instead.')
+            return
         self.bound_url = url
+        self.drafts[self.active_stage].url = url
         self.fields.append(field)
         self.refresh()
         self.inspector.field_name.clear()
@@ -203,26 +403,24 @@ class FollowingProcessTab(QWidget):
                 self.table.setItem(row, col, QTableWidgetItem(value))
         self.invalidate()
         self.status.setText(f"{len(self.fields)} named fields. Draft URL: {self.bound_url or 'not captured'}")
+        self.update_plan()
 
     def remove(self):
         row = self.table.currentRow()
         if 0 <= row < len(self.fields):
             del self.fields[row]
-            if not self.fields:
-                self.bound_url = ""
             self.refresh()
 
     def clear(self):
         if self.fields and QMessageBox.question(self, "Clear fields?", "Remove all captured fields?") == QMessageBox.Yes:
             self.fields.clear()
-            self.bound_url = ""
             self.refresh()
 
     def config(self):
-        return make_config(self.bound_url, self.mode.currentData(), self.fields)
+        return build_stages(self.drafts)
 
     def script(self):
-        return generate_named_script(self.bound_url, self.mode.currentData(), self.fields)
+        return generate_workflow_script(self.config())
 
     def generate(self):
         try:
@@ -243,7 +441,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.remove_button, self.clear_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll):
+        for widget in (self.url, self.mode, self.load_button, self.remove_button, self.clear_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
@@ -269,13 +467,13 @@ class FollowingProcessTab(QWidget):
         self.thread.finished.connect(self.finished)
         self.thread.finished.connect(self.thread.deleteLater)
         self.busy(True)
-        self.status.setText("Testing with " + config["mode"] + "...")
+        self.status.setText("Testing full process...")
         self.sidebar.setCurrentIndex(2)
         self.thread.start()
 
     def show_result(self, result):
         self.output.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
-        self.status.setText("Test complete. " + ", ".join(f"{k}: {len(v)} values" for k, v in result["data"].items()))
+        self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]))
 
     def show_error(self, error):
         self.status.setText("Test failed: " + error)

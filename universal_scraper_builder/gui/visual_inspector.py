@@ -87,10 +87,20 @@ INSTALL = r"""
         const attributes = Object.fromEntries(Array.from(el.attributes).map(a => [a.name,a.value]));
         const hierarchy = [];
         for (let node = el; node; node = node.parentElement) hierarchy.unshift(simple(node));
+        const containers = [];
+        for (let node = parent; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+            if (!node.parentElement || !['article','li','tr','div','section'].includes(node.localName)) continue;
+            const candidate = simple(node);
+            const peers = Array.from(node.parentElement.children).filter(el => el.matches(candidate));
+            if (peers.length < 2) continue;
+            const scopedContainer = simple(node.parentElement) + ' > ' + candidate;
+            const count = document.querySelectorAll(scopedContainer).length;
+            if (count >= 2 && count <= 1000) containers.push({selector:scopedContainer,count});
+        }
         const result = state.select(selector);
         state.result = JSON.stringify({serial:++state.serial, tag:el.localName, selector, attributes,
             hierarchy:hierarchy.join(' > '), text:(el.innerText || el.textContent || '').trim().slice(0,4000),
-            count:result.count});
+            count:result.count, containers});
     };
     state.move = direction => {
         const el = state.current;
@@ -325,7 +335,7 @@ class VisualInspector(QWidget):
             self.assign_button.setEnabled(False)
             self.field_name.clear()
         self.attribute.clear()
-        self.attribute.addItems(["auto", "text"])
+        self.attribute.addItems(["text"] if self.custom_fields else ["auto", "text"])
         self.value.clear()
         self.hierarchy.setText("Hierarchy: —")
         self.tag_label.setText("HTML tag: —")
