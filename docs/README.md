@@ -17,6 +17,8 @@ This section records why features were built, how to reproduce tests, and what w
 | [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
 | [P10](phases/P10-release-packaging.md) | Release and executable packaging | Version 1.0.0 validated; development complete |
 
+| [P11](phases/P11-website-following-process.md) | Website Following Process | P11.1 validation pending |
+
 ![Roadmap](images/roadmap.svg)
 
 ## How to read the records

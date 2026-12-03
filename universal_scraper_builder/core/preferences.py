@@ -10,7 +10,7 @@ import math
 
 TABS = ("HTML Inspector", "Selector Builder", "Extraction Preview", "Activity / Errors",
         "Visual Inspector", "Workflow Builder", "Workflow Results", "Browser Navigation",
-        "Automatic Website Analysis", "Diagnostics", "Integration / Export", "Settings", "History")
+        "Automatic Website Analysis", "Diagnostics", "Integration / Export", "Settings", "History", "Website Following Process")
 
 @dataclass(frozen=True)
 class Preferences:

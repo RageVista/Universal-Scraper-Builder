@@ -30,6 +30,7 @@ from universal_scraper_builder.core.storage import ConfigStore
 from universal_scraper_builder.core.results import flatten_results, display_value, export_results
 from .workers import Worker
 from .visual_inspector import VisualInspector
+from .following_process_tab import FollowingProcessTab
 from .workflow_builder import WorkflowBuilder
 from .transformation_dialog import TransformationDialog
 from .validation_dialog import ValidationDialog
@@ -168,6 +169,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.settings, "Settings")
         self.history = HistoryTab(self)
         self.tabs.addTab(self.history, "History")
+        self.following_process = FollowingProcessTab(self)
+        self.tabs.addTab(self.following_process, "Website Following Process")
         tab_help = {"HTML Inspector":"Inspect HTML and candidate CSS selectors","Selector Builder":"Configure extraction fields and selectors","Extraction Preview":"Review extracted data","Activity / Errors":"Review activity and errors","Visual Inspector":"Select elements visually","Workflow Builder":"Configure and run multi-stage workflows","Workflow Results":"Review workflow results and relationships","Browser Navigation":"Configure browser navigation","Automatic Website Analysis":"Discover website structure and suggest workflows","Diagnostics":"Inspect snapshots and execution diagnostics","Integration / Export":"Map, validate and review data-only integration drafts"}
         for index in range(self.tabs.count()):
             label = self.tabs.tabText(index)
@@ -856,6 +859,10 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "Scraper Builder", msg)
 
     def closeEvent(self, event):
+        if self.following_process.thread is not None:
+            self.following_process.stop()
+            event.ignore()
+            return
         if self.website_analysis.thread is not None:
             self.website_analysis.stop()
             event.ignore()

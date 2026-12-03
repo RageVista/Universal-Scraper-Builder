@@ -1,8 +1,8 @@
-# Universal Scraper Builder — 1.0.0
+# Universal Scraper Builder — 1.1.0 development
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** Version 1.0.0 verified; 319 regression tests and all 12 final checks passed. Planned development complete; maintenance mode. Public binary distribution deferred.
+**Current milestone:** P11.1 — Website Following Process visual draft builder. Stable 1.0.0 retained on main and dev; feature validation pending.
 
 ## Documentation
 
@@ -28,6 +28,8 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 - [Fresh-install Books demonstration](docs/books-demo.md)
 
 - [P10 packaging roadmap](docs/phases/P10-release-packaging.md)
+
+- [P11 Website Following Process](docs/phases/P11-website-following-process.md)
 
 ## Setup (Windows PowerShell)
 
