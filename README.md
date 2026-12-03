@@ -45,6 +45,8 @@ Check the source application version without opening the GUI: `python main.py --
 
 Build a Windows development executable: [Windows build guide](docs/windows-build.md).
 
+[Isolated Windows smoke testing](docs/clean-windows-test.md)
+
 ## Run regression tests
 
 ```powershell
