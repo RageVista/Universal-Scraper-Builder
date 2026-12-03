@@ -17,3 +17,7 @@ Final gate: 319 regression tests, compileall, clean working tree, rebuild, isola
 ### Windows test cleanup correction
 
 Final user run discovered 319 tests with nine errors in test_app_data, all WinError 32 during temporary directory cleanup. Test fixture and snapshot assertion used sqlite3 connection context managers which do not close handles. Explicit contextlib.closing now wraps both test connections, with transaction commit retained in setup. Production snapshot code already explicitly closes both connections. No application changes, no suppressed cleanup errors and no removed tests. Windows retest pending (319 expected).
+
+### Isolated version process correction
+
+User reported correct RC version text but combined exit-code/regex check rejected it. Existing regex accepts that text; exact cause not verified on Windows. Replace Start-Process/Refresh with directly owned System.Diagnostics.Process, capture streams asynchronously, retain timeout and check actual exit status separately from exact RC version. Use same direct process ownership for both GUI launches. No executable changes; 319 tests expected. Windows retest pending.

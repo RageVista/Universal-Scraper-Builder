@@ -12,7 +12,7 @@ class CleanWindowsPackagingTests(unittest.TestCase):
         self.assertIn("[IO.Path]::GetTempPath()", self.script)
     def test_relocated_bundle_and_working_directory(self):
         self.assertIn("Copy-Item -LiteralPath $Source -Destination $Bundle -Recurse", self.script)
-        self.assertIn("-WorkingDirectory $Work", self.script)
+        self.assertIn("$Info.WorkingDirectory = $Work", self.script)
     def test_environment_restored(self):
         for token in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "QT_PLUGIN_PATH", "finally", "$Saved[$Name]"):
             self.assertIn(token, self.script)
@@ -23,6 +23,10 @@ class CleanWindowsPackagingTests(unittest.TestCase):
     def test_version_timeout_and_exit(self):
         self.assertIn("WaitForExit(30000)", self.script)
         self.assertIn("$Process.ExitCode", self.script)
+        self.assertIn("[System.Diagnostics.Process]::Start($Info)", self.script)
+        self.assertIn("ReadToEndAsync()", self.script)
+        self.assertIn('$Text -cne "Universal Scraper Builder 1.0.0-rc.1 (P10.5)"', self.script)
+        self.assertNotIn("$Process.Refresh()", self.script)
     def test_browser_option(self):
         self.assertIn("--browser-software", self.script)
         self.assertIn("$BrowserSoftware", self.script)
