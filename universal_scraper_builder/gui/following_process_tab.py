@@ -196,7 +196,10 @@ class FollowingProcessTab(QWidget):
         self.run_plan = QPushButton("Test Full Process")
         self.run_plan.clicked.connect(self.test)
         plan.addWidget(self.run_plan)
-        self.sidebar.addTab(plan_panel, "Process")
+        plan_scroll = QScrollArea()
+        plan_scroll.setWidgetResizable(True)
+        plan_scroll.setWidget(plan_panel)
+        self.sidebar.addTab(plan_scroll, "Process")
         self.plan_panel = plan_panel
         self.update_plan()
         split.addWidget(self.sidebar)
@@ -247,8 +250,7 @@ class FollowingProcessTab(QWidget):
             self.invalidate()
             self.update_plan()
             if self.inspector:
-                self.inspector.selector.setText(selector)
-                self.inspector.highlight()
+                self.inspector.js("window.__usbInspector ? JSON.stringify(window.__usbInspector.select(" + json.dumps(selector) + ")) : null", self.inspector.highlight_result)
         except Exception as exc:
             self.status.setText(str(exc))
 
