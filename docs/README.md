@@ -15,11 +15,13 @@ This section records why features were built, how to reproduce tests, and what w
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
 | [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
 | [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
-| [P10](phases/P10-release-packaging.md) | Release and executable packaging | RC validated; merged into dev; final 1.0.0 build pending |
+| [P10](phases/P10-release-packaging.md) | Release and executable packaging | Version 1.0.0 validated; development complete |
 
 ![Roadmap](images/roadmap.svg)
 
 ## How to read the records
+
+- [P10 final validation](releases/P10-validation.md): final 1.0.0 sign-off and release limitations.
 
 - [P9 validation](releases/P09-validation.md): 283 regression tests and final release gate.
 - [Books demonstration](books-demo.md): repeatable fresh-install test.

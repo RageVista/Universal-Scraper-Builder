@@ -29,3 +29,7 @@ Tested repository head: `50883fcd7aaf4865c894ac7cad9dc94b7d2025a7`. User-run Win
 ## Final 1.0.0 preparation
 
 Release stage suffix removed; milestone P10.5 retained. Smoke script and static test expect exact final version, package name derives from central identity, user/build guides updated. No scraping, storage or browser behaviour changes. Final 1.0.0 binary, 319-test regression, compilation, smoke and distribution verification pending. RC evidence above is not final-binary evidence. Main and tags unchanged.
+
+## Final 1.0.0 sign-off — 3 December 2026
+
+User confirmed all 12 final verification checks on dev at `899ad6c30cf26b17d3a506baa65c29adb0087d1a`: version 1.0.0, 319/319 regression tests, compilation, executable build, isolated smoke test, ZIP generation, SHA-256 match, extraction, extracted executable launch, Books demo 65 records and zero errors, and no unexpected errors. Independent Windows testing was reported passed for the RC. Final test runtime and exact independent OS details not supplied. User approved promotion to main and v1.0.0 Git tag, explicitly excluding public binary publication. Planned development closed; maintenance only. The final sign-off commit changes documentation only, not executable code. Unsigned binaries, third-party redistribution review and historical intermittent WebEngine issue remain documented. Git tag creation requires a separate Git operation; no binary upload or GitHub Release is part of this closure.
