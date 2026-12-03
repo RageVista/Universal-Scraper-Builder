@@ -1,5 +1,6 @@
 import unittest
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from universal_scraper_builder.core.app_data import default_data_directory,explicit_directory,has_data,legacy_candidates,snapshot_data,backup_data
@@ -11,9 +12,10 @@ class AppDataTests(unittest.TestCase):
         self.root=Path(self.tmp.name)
         self.source=self.root/"main"
         self.source.mkdir()
-        with sqlite3.connect(self.source/"sites.sqlite3") as db:
-            db.execute("CREATE TABLE sample (name TEXT)")
-            db.execute("INSERT INTO sample VALUES ('Books')")
+        with closing(sqlite3.connect(self.source/"sites.sqlite3")) as db:
+            with db:
+                db.execute("CREATE TABLE sample (name TEXT)")
+                db.execute("INSERT INTO sample VALUES ('Books')")
         (self.source/"preferences.json").write_text('{"example":true}',encoding="utf-8")
         (self.source/"workflow_templates").mkdir()
         (self.source/"workflow_templates"/"test.json").write_text('{}',encoding="utf-8")
@@ -29,7 +31,7 @@ class AppDataTests(unittest.TestCase):
         self.assertNotIn(self.source.resolve(),legacy_candidates(self.source,self.source))
     def test_snapshot(self):
         dest=snapshot_data(self.source,self.root/"copy")
-        with sqlite3.connect(dest/"sites.sqlite3") as db:
+        with closing(sqlite3.connect(dest/"sites.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT name FROM sample").fetchone()[0],"Books")
         self.assertTrue((dest/"preferences.json").exists())
         self.assertTrue((dest/"workflow_templates"/"test.json").exists())

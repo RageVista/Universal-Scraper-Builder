@@ -39,3 +39,7 @@ Added a relocated same-machine smoke runner with isolated data, separate working
 ## P10.5
 
 Local unsigned release candidate 1.0.0-rc.1; package script checks clean tree and executable version, creates ZIP with user guide and manifest, verifies archive content and generates SHA-256 sidecar. Six new synthetic tests, expected 319. P10.4 results not supplied; carry forward final isolated smoke run. No release publication or branch promotion. See [validation record](../releases/P10-validation.md).
+
+### Windows test cleanup correction
+
+Final user run discovered 319 tests with nine errors in test_app_data, all WinError 32 during temporary directory cleanup. Test fixture and snapshot assertion used sqlite3 connection context managers which do not close handles. Explicit contextlib.closing now wraps both test connections, with transaction commit retained in setup. Production snapshot code already explicitly closes both connections. No application changes, no suppressed cleanup errors and no removed tests. Windows retest pending (319 expected).

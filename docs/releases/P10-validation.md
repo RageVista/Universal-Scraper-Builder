@@ -13,3 +13,7 @@ Release candidate target 1.0.0-rc.1. User-confirmed Windows results through P10.
 P10.2 intermittent WebEngine freeze, five later diagnostic checks passed; P10.3 both modes passed. Root cause unresolved. P10.4 same-machine isolated test and independent clean Windows machine test not yet confirmed.
 
 Final gate: 319 regression tests, compileall, clean working tree, rebuild, isolated two-launch smoke test, package ZIP, verify SHA-256, extract to separate folder and confirm version and GUI using fresh explicit data directory, Books demo 65 records and zero errors, persistence and normal data protection. Independent clean-machine evidence recorded separately if available. Public distribution also requires dependency license/notice review and a signing decision. No publication or tag until explicitly approved.
+
+### Windows test cleanup correction
+
+Final user run discovered 319 tests with nine errors in test_app_data, all WinError 32 during temporary directory cleanup. Test fixture and snapshot assertion used sqlite3 connection context managers which do not close handles. Explicit contextlib.closing now wraps both test connections, with transaction commit retained in setup. Production snapshot code already explicitly closes both connections. No application changes, no suppressed cleanup errors and no removed tests. Windows retest pending (319 expected).
