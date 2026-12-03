@@ -15,7 +15,7 @@ This section records why features were built, how to reproduce tests, and what w
 | [P7](phases/P07-debugging.md) | Advanced debugging and diagnostics | Tested milestone |
 | [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
 | [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
-| [P10](phases/P10-release-packaging.md) | Release and executable packaging | P10.5 candidate validation pending |
+| [P10](phases/P10-release-packaging.md) | Release and executable packaging | RC validated; approved for dev promotion |
 
 ![Roadmap](images/roadmap.svg)
 
