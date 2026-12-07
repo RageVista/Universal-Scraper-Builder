@@ -83,3 +83,7 @@ Per-stage optional skip-empty and required-field filtering before record IDs and
 ### P11.9 D–E: connection test and parent-group inheritance
 
 User reports 361/361 regression and 21/21 functional checks passed for A–C. Add separate cancellable single-fetch connection test, no automatic fallback or access-control changes. Add optional nearest enclosing parent CSS group and per-field parent scope; preserve flat records, linked stages and pagination. Require child URL where inherited headings alone would otherwise retain placeholder cards. Two-level grouping only. Validation pending.
+
+### P11.9 final sign-off — 7 December 2026
+
+User reports 365/365 regression tests passed (19.450 seconds), D–E functioning, and all 16 final packaging checks passed: Windows build, icon, two-row navigation, grouped Process layout, saved preview placement, connection testing, empty/required filtering, parent inheritance, quality statistics, saved configurations, standalone export and execution, existing Books workflow, isolated Windows smoke test, normal shutdown and no unexpected Python exceptions. Tested application revision: `0152e51a35908c1192483e802dee0f1578474180`. The reported checks were performed by the user, not independently rerun by the assistant. Isolated smoke testing is on the user's machine, not independent clean-machine certification. P11.9 implementation and validation complete; integrate by fast-forward into dev. Version remains 1.1.0-rc1 until final release preparation. Main, tags and public binaries unchanged.
