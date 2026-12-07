@@ -1,4 +1,4 @@
-# Universal Scraper Builder — Windows 1.0.0
+# Universal Scraper Builder — Windows 1.1.0-rc1
 
 Extract the entire ZIP into a writable folder. Keep UniversalScraperBuilder.exe and _internal together. Double-click the executable or launch from PowerShell. This is an unsigned 64-bit Windows distribution with diagnostic console, not an installer. Do not bypass Windows security warnings for untrusted downloads.
 
@@ -6,6 +6,10 @@ Python is bundled for the GUI; exported standalone scripts require their own Pyt
 
 ## Getting started
 Open Workflow Builder, load the bundled Books to Scrape demo, validate and run. Expected 60 directory and five detail records, zero errors, subject to website changes. Save workflows explicitly. Review selectors and results before exporting. Use authorized sites only; do not bypass access controls.
+
+## Website Following Process
+
+Open the tab, load an authorized website, inspect and name fields, configure repeating records and pagination, then add linked page stages as needed. Save Process stores the editable JSON draft. Load Process does not navigate automatically: click Preview Saved Page to inspect. Use Run Selected Mode for extraction and Python for output formatting and export. Right-click process steps to remove them; New / Clear Process never deletes saved files.
 
 ## Data
 Settings About and Data show the actual data directory, normally LocalAppData/Universal Scraper Builder. Replacing the program folder does not intentionally replace saved data. First-run migration copies one existing data folder without merging or overwriting. Close other instances before creating backups. Backups contain saved data, not unsaved edits, and are unencrypted.

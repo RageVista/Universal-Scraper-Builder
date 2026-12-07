@@ -63,3 +63,7 @@ Three output formats: staged retains existing report and coverage; combined adds
 ### P11.8 UI stability correction
 
 User reports 357 regression tests and 22/29 final functional checks passed. Loading a saved process after stopping a run hides the preview splitter pane and leaves old run progress. Keep pane visible with placeholder, disable stale capture until explicit preview, reset old output/progress on successful replacement, prevent splitter collapse and size process tree first column to content. Invalid/cancelled load remains unchanged. Windows retest pending; no new automated tests in this patch.
+
+### P11.7 and P11.8 sign-off / RC1
+
+User reports 357/357 regression, 24/24 P11.7, 29/29 final functional and 14/14 layout correction checks passed. Three output formats and cleanup reported working. Added context menu for field, repeating group, pagination, linked stage and whole-process removal; confirmations and dependency protection, no disk deletion. New / Clear Process resets draft, output and preview. RC1 version and Windows smoke test expectation updated. New UI and package validation pending; no new automated tests. Stable branches unchanged.

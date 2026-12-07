@@ -47,7 +47,7 @@ function Invoke-VersionCheck {
         if ($ExitCode -ne 0) {
             throw "Version process exited with code $ExitCode. Output: $Text. See $Err"
         }
-        if ($Text -cne "Universal Scraper Builder 1.1.0-dev (P11.1)") {
+        if ($Text -cne "Universal Scraper Builder 1.1.0-rc1 (P11.8)") {
             throw "Unexpected packaged version: $Text. See $Err"
         }
         if (Test-Path -LiteralPath $Data) { throw "Version check unexpectedly created test data." }

@@ -12,7 +12,7 @@ Optional separate software rendering run: append -BrowserSoftware. Each invocati
 
 ## First launch
 
-- Settings About: Runtime Packaged, milestone P10.5, version 1.0.0 and data directory matching the printed Test Data path.
+- Settings About: Runtime Packaged, milestone P11.8, version 1.1.0-rc1 and data directory matching the printed Test Data path.
 - Fresh saved workflow list; load bundled Books demo, validate/run 60 directory plus five detail records, zero errors. Save as Clean Windows Demo.
 - Export results and standalone script to the test root (standalone scripts still require Python and dependencies to execute).
 - Visual Inspector: load Books sandbox, inspect a book element, highlight matches and Stop Browser. Selenium: test Chrome if installed; external browser/driver access remains required.

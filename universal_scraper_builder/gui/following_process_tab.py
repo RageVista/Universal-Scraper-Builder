@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot, Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QPlainTextEdit, QSplitter, QFileDialog, QMessageBox,
-    QTabWidget, QScrollArea, QSpinBox, QProgressBar, QTreeWidget, QTreeWidgetItem, QInputDialog, QDialog, QFormLayout, QDialogButtonBox, QCheckBox,
+    QTabWidget, QScrollArea, QSpinBox, QProgressBar, QTreeWidget, QTreeWidgetItem, QInputDialog, QDialog, QFormLayout, QDialogButtonBox, QCheckBox, QMenu,
     )
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
@@ -104,6 +104,9 @@ class FollowingProcessTab(QWidget):
         self.open_config_button.clicked.connect(self.open_draft)
         self.config_path = None
         self.config_label = QLabel("Unsaved process")
+        self.new_process_button = QPushButton('New / Clear Process')
+        self.new_process_button.clicked.connect(self.new_process)
+        config_bar.addWidget(self.new_process_button)
         config_bar.addWidget(self.save_config_button)
         config_bar.addWidget(self.open_config_button)
         config_bar.addWidget(self.config_label, 1)
@@ -258,6 +261,8 @@ class FollowingProcessTab(QWidget):
         self.plan_output.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.plan_output.header().setSectionResizeMode(1, QHeaderView.Stretch)
         self.plan_output.itemDoubleClicked.connect(self.open_step)
+        self.plan_output.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.plan_output.customContextMenuRequested.connect(self.step_menu)
         plan.addWidget(self.plan_output, 1)
         self.run_plan = QPushButton("Run Selected Mode")
         self.run_plan.clicked.connect(self.test)
@@ -304,12 +309,16 @@ class FollowingProcessTab(QWidget):
             root.addChild(QTreeWidgetItem(["Load page" if index == 0 else "Follow URLs", draft.url if index == 0 else draft.source_field]))
             group = QTreeWidgetItem(["For each record" if draft.container else "Extract page fields", draft.container])
             root.addChild(group)
+            if draft.container:
+                group.setData(0, Qt.UserRole, (index, -2))
             for row, field in enumerate(draft.fields):
                 item = QTreeWidgetItem([field.name, field.selector + " · " + field.attribute + (f" · {len(field.transformations)} cleanup steps" if field.transformations else "")])
                 item.setData(0, Qt.UserRole, (index, row))
                 group.addChild(item)
             if draft.next_selector:
-                root.addChild(QTreeWidgetItem(["Follow next page", f"{draft.next_selector} · max {draft.max_pages}"]))
+                next_item = QTreeWidgetItem(["Follow next page", f"{draft.next_selector} · max {draft.max_pages}"])
+                next_item.setData(0, Qt.UserRole, (index, -3))
+                root.addChild(next_item)
         self.plan_output.addTopLevelItem(QTreeWidgetItem(["Run / export", self.execution.currentText()]))
         self.plan_output.expandAll()
         old = self.follow_field.currentText()
@@ -411,7 +420,10 @@ class FollowingProcessTab(QWidget):
 
     def remove_stage(self):
         index = self.active_stage
-        if index == 0 or self.thread is not None:
+        self.remove_stage_at(index)
+
+    def remove_stage_at(self, index):
+        if not 0 < index < len(self.drafts) or self.thread is not None:
             return
         if QMessageBox.question(self, "Remove stages?", "Remove this stage and all later dependent stages?") != QMessageBox.Yes:
             return
@@ -421,7 +433,10 @@ class FollowingProcessTab(QWidget):
             self.stage_choice.removeItem(self.stage_choice.count()-1)
         self.stage_choice.setCurrentIndex(index-1)
         self.stage_choice.blockSignals(False)
-        self.switch_stage(index-1)
+        self.switch_stage(index-1, preview=False)
+        self.reset_preview_and_run('Stages removed. Click Preview Saved Page to display the website.')
+        self.sidebar.setCurrentIndex(4)
+        self.status.setText('Dependent stages removed.')
 
     def switch_stage(self, index, preview=True):
         if not 0 <= index < len(self.drafts):
@@ -538,12 +553,17 @@ class FollowingProcessTab(QWidget):
         self.config_path = Path(path)
         self.config_label.setText(self.config_path.name)
         self.switch_stage(0, preview=False)
+        self.reset_preview_and_run('Saved process loaded. Click Preview Saved Page to display the website.')
+        self.sidebar.setCurrentIndex(4)
+        self.status.setText("Process loaded. Use Preview Saved Page to inspect, or run/export directly.")
+
+    def reset_preview_and_run(self, message):
         self.preview_ready = False
         if self.inspector:
             self.inspector.stop()
             self.inspector.hide()
         self.preview_host.show()
-        self.placeholder.setText('Saved process loaded. Click Preview Saved Page to display the website.')
+        self.placeholder.setText(message)
         self.placeholder.show()
         self.capture_scroll.setEnabled(False)
         self.invalidate()
@@ -557,8 +577,89 @@ class FollowingProcessTab(QWidget):
         self.progress_bar.hide()
         self.run_status.clear()
         self.run_status.hide()
+
+    def new_process(self):
+        if self.thread is not None:
+            return
+        if QMessageBox.question(self, "Clear process?", "Clear the entire current teaching process? Saved files on disk will not be deleted.") != QMessageBox.Yes:
+            return
+        self.drafts = [PageDraft("Directory")]
+        self.stage_choice.blockSignals(True)
+        self.stage_choice.clear()
+        self.stage_choice.addItem("1. Directory")
+        self.stage_choice.setCurrentIndex(0)
+        self.stage_choice.blockSignals(False)
+        self.active_stage = 0
+        self.execution.blockSignals(True)
+        self.sample_size.blockSignals(True)
+        self.execution.setCurrentIndex(self.execution.findData("full"))
+        self.sample_size.setValue(5)
+        self.execution.blockSignals(False)
+        self.sample_size.blockSignals(False)
+        self.sample_size.setEnabled(False)
+        self.output_format.setCurrentIndex(self.output_format.findData("staged"))
+        self.config_path = None
+        self.config_label.setText("Unsaved process")
+        self.switch_stage(0, preview=False)
+        self.reset_preview_and_run("Enter a website URL and click Load Website.")
         self.sidebar.setCurrentIndex(4)
-        self.status.setText("Process loaded. Use Preview Saved Page to inspect, or run/export directly.")
+        self.status.setText("New empty process. Saved files retained.")
+
+    def step_menu(self, pos):
+        if self.thread is not None:
+            return
+        item = self.plan_output.itemAt(pos)
+        if item is None:
+            return
+        target = item.data(0, Qt.UserRole)
+        if target is None:
+            return
+        stage, row = target
+        menu = QMenu(self.plan_output)
+        edit = menu.addAction("Edit Field / Cleanup") if row >= 0 else None
+        label = ("Delete Field" if row >= 0 else "Remove Repeating Group" if row == -2
+                 else "Remove Pagination" if row == -3 else "Clear Entire Process" if stage == 0
+                 else "Delete Stage and Dependent Stages")
+        delete = menu.addAction(label)
+        choice = menu.exec(self.plan_output.viewport().mapToGlobal(pos))
+        if choice is None:
+            return
+        if edit is not None and choice == edit:
+            self.switch_stage(stage, preview=False)
+            self.stage_choice.blockSignals(True)
+            self.stage_choice.setCurrentIndex(stage)
+            self.stage_choice.blockSignals(False)
+            self.reset_preview_and_run("Click Preview Saved Page to inspect this stage.")
+            self.sidebar.setCurrentIndex(1)
+            self.table.selectRow(row)
+            self.edit_field()
+        elif choice == delete:
+            if row == -1:
+                if stage == 0:
+                    self.new_process()
+                else:
+                    self.remove_stage_at(stage)
+                return
+            draft = self.drafts[stage]
+            if row >= 0:
+                if stage+1 < len(self.drafts) and self.drafts[stage+1].source_field == draft.fields[row].name:
+                    self.status.setText("Remove dependent stages before removing their source field.")
+                    return
+                message = "Delete field " + draft.fields[row].name + "?"
+            else:
+                message = "Remove pagination?" if row == -3 else "Remove repeating record grouping? Extraction will use the whole page."
+            if QMessageBox.question(self, "Delete process step?", message) != QMessageBox.Yes:
+                return
+            if row >= 0:
+                del draft.fields[row]
+            elif row == -2:
+                draft.container = ""
+            elif row == -3:
+                draft.next_selector = ""
+                draft.max_pages = 1
+            self.refresh()
+            self.reset_preview_and_run("Process updated. Click Preview Saved Page to display the website.")
+            self.status.setText("Process step removed.")
 
     def preview_saved_page(self):
         draft = self.drafts[self.active_stage]
@@ -669,10 +770,14 @@ class FollowingProcessTab(QWidget):
             self.table.selectRow(target)
 
     def remove(self):
+        if self.thread is not None:
+            return
         row = self.table.currentRow()
         if 0 <= row < len(self.fields):
             if self.active_stage+1 < len(self.drafts) and self.fields[row].name == self.drafts[self.active_stage+1].source_field:
                 self.status.setText("Remove dependent stages before removing their source field.")
+                return
+            if QMessageBox.question(self, 'Delete field?', 'Remove selected field?') != QMessageBox.Yes:
                 return
             del self.fields[row]
             self.refresh()
@@ -710,7 +815,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.new_process_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
