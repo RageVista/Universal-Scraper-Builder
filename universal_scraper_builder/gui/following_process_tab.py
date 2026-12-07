@@ -94,7 +94,7 @@ class FollowingProcessTab(QWidget):
         self.preview_saved_button = QPushButton('Preview Saved Page')
         self.preview_saved_button.clicked.connect(self.preview_saved_page)
         self.url.returnPressed.connect(self.load)
-        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button, self.preview_saved_button):
+        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button):
             bar.addWidget(w, 1 if w is self.url else 0)
         layout.addLayout(bar)
         config_bar = QHBoxLayout()
@@ -109,7 +109,10 @@ class FollowingProcessTab(QWidget):
         config_bar.addWidget(self.new_process_button)
         config_bar.addWidget(self.save_config_button)
         config_bar.addWidget(self.open_config_button)
-        config_bar.addWidget(self.config_label, 1)
+        config_bar.addWidget(self.config_label)
+        config_bar.addWidget(QLabel("|"))
+        config_bar.addWidget(self.preview_saved_button)
+        config_bar.addStretch(1)
         layout.addLayout(config_bar)
         note = QLabel("Load a visual preview, enable Inspect Elements, click an element, choose its attribute, enter New field name and click Add Field. Test Fields uses the selected Requests/Selenium method, not the embedded browser session.")
         note.setWordWrap(True)
