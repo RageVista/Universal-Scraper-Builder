@@ -496,7 +496,7 @@ class FollowingProcessTab(QWidget):
     def show_result(self, result):
         self.output.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
         coverage = result.get("coverage", [])
-        self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]) + "".join(f" | {c[\'stage\']}: {c[\'scheduled\']}/{c[\'discovered\']} URLs scheduled, {c[\'not_scheduled\']} skipped by limit" for c in coverage))
+        self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]) + "".join(f" | {c['stage']}: {c['scheduled']}/{c['discovered']} URLs scheduled, {c['not_scheduled']} skipped by limit" for c in coverage))
 
     def show_error(self, error):
         self.status.setText("Test failed: " + error)

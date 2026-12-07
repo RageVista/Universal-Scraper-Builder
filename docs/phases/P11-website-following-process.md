@@ -23,3 +23,7 @@ Compact sidebar already present at f9c8971. Added Process tab with repeating anc
 ### P11.3 first increment
 
 User JSON verified 60 directory records, five linked details; default five-input limit was deliberate but unclear. New full mode defaults to 1000 detail URL safety cap, sample mode defaults to five, directory-only ignores child draft. Run/export share selected mode. GUI report includes discovered/scheduled/processed/not-scheduled counts, not successful-request count. Table value mode suggests a checked row-specific structural selector when clicking a td with a th sibling; displays row label, but row order changes can invalidate it. True label-based matching, automatic relative selector rebasing, cardinality warnings, and combined output remain pending. Three added tests (337 expected). Windows test pending. No stable branch changes.
+
+### P11.3 syntax correction
+
+User compileall identified malformed escaped quotes in coverage and table-row status f-strings. Removed the erroneous backslashes from both lines; added a source compilation regression test covering every application Python file without importing Qt or writing bytecode. Expected 338 tests. Windows regression and GUI validation pending.

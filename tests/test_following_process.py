@@ -107,3 +107,10 @@ class ProcessPlanTests(unittest.TestCase):
         html = "<table class='table'><tr><th>UPC</th><td>abc</td></tr><tr><th>Stock</th><td>22</td></tr></table>"
         rules = {"UPC": {"selector": "table.table tr:nth-child(1) > td:nth-child(2)", "attribute": "text"}, "stock": {"selector": "table.table tr:nth-child(2) > td:nth-child(2)", "attribute": "text"}}
         self.assertEqual(page_result(html, URL, rules)["data"], {"UPC": ["abc"], "stock": ["22"]})
+
+    def test_application_source_compiles(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1] / "universal_scraper_builder"
+        for path in sorted(root.rglob("*.py")):
+            with self.subTest(path=str(path.relative_to(root))):
+                compile(path.read_bytes(), str(path), "exec")

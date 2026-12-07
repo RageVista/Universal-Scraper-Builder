@@ -435,7 +435,7 @@ class VisualInspector(QWidget):
         self.update_value()
         if self.custom_fields:
             self.assign_button.setEnabled(True)
-        self.status.setText(f'{result["count"]} matching elements' + (f" — table row: {result.get(\'rowLabel\')}" if self.custom_fields and result.get("rowLabel") else ""))
+        self.status.setText(f'{result["count"]} matching elements' + (f" — table row: {result.get('rowLabel')}" if self.custom_fields and result.get("rowLabel") else ""))
 
     def choose_attribute(self, row, _column):
         self.attribute.setCurrentText(self.details.item(row, 0).text())
