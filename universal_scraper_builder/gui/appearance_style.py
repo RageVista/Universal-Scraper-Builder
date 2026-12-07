@@ -59,6 +59,7 @@ QAbstractItemView {{ alternate-background-color: {b}; }}
 QHeaderView::section {{ background-color: {b}; color: {t}; border: 1px solid {r}; padding: 4px; }}
 QPushButton {{ background-color: {p}; color: {t}; border: 1px solid {r}; border-radius: 3px; padding: 4px 8px; }}
 QPushButton:hover {{ background-color: {s}; }}
+QPushButton#mainNavigationButton:checked {{ background-color: {a}; color: {at}; border: 2px solid {a}; }}
 QPushButton:pressed {{ background-color: {a}; color: {at}; }}
 QPushButton:disabled {{ color: {r}; }}
 QTabBar::tab:selected {{ background: {s}; color: {t}; }}

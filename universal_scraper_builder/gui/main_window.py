@@ -31,6 +31,7 @@ from universal_scraper_builder.core.results import flatten_results, display_valu
 from .workers import Worker
 from .visual_inspector import VisualInspector
 from .following_process_tab import FollowingProcessTab
+from .two_row_tabs import TwoRowTabs
 from .workflow_builder import WorkflowBuilder
 from .transformation_dialog import TransformationDialog
 from .validation_dialog import ValidationDialog
@@ -138,10 +139,8 @@ class MainWindow(QMainWindow):
         self.stop_btn.setEnabled(False)
         source.addWidget(self.stop_btn)
 
-        self.tabs = QTabWidget()
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.setElideMode(Qt.TextElideMode.ElideNone)
-        self.tabs.setMovable(False)
+        self.tabs = TwoRowTabs()
+        outer.addWidget(self.tabs.navigation)
         outer.addWidget(self.tabs, 1)
         self._build_inspector()
         self._build_selectors()

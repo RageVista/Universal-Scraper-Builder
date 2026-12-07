@@ -71,3 +71,7 @@ User reports 357/357 regression, 24/24 P11.7, 29/29 final functional and 14/14 l
 ### RC1 sign-off and packaging preparation
 
 User reports 357/357 automated and 24/24 RC1 manual checks passed. Added original vector globe/workflow icon, About branding, multi-size ICO build generation, and packaged core source resources needed by standalone exporters. No new automated tests. Windows build and frozen export validation pending. Stable branches unchanged.
+
+### RC1 layout refinement
+
+Two-row main navigation keeps all 14 pages accessible without tab scrolling; full names and existing indices remain unchanged. Process controls grouped into six sections, compact two-line pagination, shorter labels and visible right-click hint. No extraction or configuration schema changes. Windows GUI and packaging retest pending.
