@@ -114,3 +114,18 @@ class ProcessPlanTests(unittest.TestCase):
         for path in sorted(root.rglob("*.py")):
             with self.subTest(path=str(path.relative_to(root))):
                 compile(path.read_bytes(), str(path), "exec")
+
+
+    def test_progress_stage_and_inputs(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages, progress_view
+        stages = build_stages([PageDraft("Directory", URL, fields=[validate_field("link", "h3 a", "href", True)]), PageDraft("Details", URL, fields=[validate_field("title", "h1")], source_field="link")])
+        index, label, done, total = progress_view({"kind":"stage","stage_id":stages[1].id,"total":60}, stages)
+        self.assertEqual((index, done, total), (1, 0, 60))
+        self.assertIn("Stage 2/2", label)
+        self.assertEqual(progress_view({"kind":"progress","done":17,"total":60}, stages, index)[2:], (17,60))
+
+    def test_progress_directory_unknown_pages(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages, progress_view
+        stages = build_stages([PageDraft("Directory", URL, fields=[validate_field("title", "h3")], next_selector="a.next", max_pages=3)])
+        self.assertEqual(progress_view({"kind":"stage","stage_id":stages[0].id,"total":1}, stages)[2:], (0,0))
+        self.assertIn("page 2", progress_view({"kind":"worker","status":"Fetching","input":1,"page":2}, stages)[1])

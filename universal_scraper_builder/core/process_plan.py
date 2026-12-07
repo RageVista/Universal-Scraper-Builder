@@ -103,3 +103,21 @@ def coverage_summary(report, stages):
                         "records": len(child.get("records", [])),
                         "errors": len(child.get("errors", []))})
     return summary
+
+
+def progress_view(event, stages, stage_index=0):
+    """Show actual completed inputs; directory pagination has unknown final size."""
+    kind = event.get("kind")
+    if kind == "stage":
+        stage_index = next((i for i, s in enumerate(stages) if s.id == event["stage_id"]), stage_index)
+    stage = stages[stage_index]
+    prefix = f"Stage {stage_index + 1}/{len(stages)} — {stage.name}"
+    total = event.get("total", 0)
+    if kind == "stage":
+        return stage_index, prefix + f": {total} input URL(s) scheduled", 0, total if stage.config.max_pages == 1 and total else 0
+    if kind == "worker" and event.get("page"):
+        return stage_index, prefix + f": {event.get('status', 'Working')}, input {event.get('input', 1)}, page {event['page']}", None, None
+    if kind == "progress":
+        done = event.get("done", 0)
+        return stage_index, prefix + f": {done}/{total} inputs processed", done, total
+    return stage_index, "", None, None

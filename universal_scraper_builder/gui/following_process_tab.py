@@ -2,16 +2,16 @@
 import json
 from pathlib import Path
 from threading import Event
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QThread, Signal, Slot, Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QPlainTextEdit, QSplitter, QFileDialog, QMessageBox,
-    QTabWidget, QScrollArea, QSpinBox,
+    QTabWidget, QScrollArea, QSpinBox, QProgressBar, QTreeWidget, QTreeWidgetItem, QInputDialog,
     )
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
 from .visual_inspector import VisualInspector
-from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary
+from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view
 from ..core.workflow import run_workflow
 from ..core.workflow_export import generate_workflow_script
 from urllib.parse import urljoin
@@ -40,6 +40,7 @@ class CaptureInspector(VisualInspector):
 
 class FollowingTestWorker(QObject):
     result = Signal(object)
+    progress = Signal(object)
     failed = Signal(str)
     finished = Signal()
 
@@ -51,7 +52,7 @@ class FollowingTestWorker(QObject):
     @Slot()
     def run(self):
         try:
-            report = run_workflow(self.config, self.cancelled)
+            report = run_workflow(self.config, self.cancelled, monitor=self.progress.emit)
             report['coverage'] = coverage_summary(report, self.config)
             self.result.emit(report)
         except InterruptedError:
@@ -72,6 +73,10 @@ class FollowingProcessTab(QWidget):
         self.thread = None
         self.worker = None
         self.inspector = None
+        self.run_stages = []
+        self.run_stage_index = 0
+        self.stopping = False
+        self.run_outcome = ''
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         self.url = QLineEdit()
@@ -118,6 +123,16 @@ class FollowingProcessTab(QWidget):
         actions.addWidget(self.remove_button)
         actions.addWidget(self.clear_button)
         right.addLayout(actions)
+        edit_actions = QHBoxLayout()
+        self.edit_button = QPushButton('Rename Field')
+        self.edit_button.clicked.connect(self.rename_field)
+        self.up_button = QPushButton('Move Up')
+        self.up_button.clicked.connect(lambda: self.move_field(-1))
+        self.down_button = QPushButton('Move Down')
+        self.down_button.clicked.connect(lambda: self.move_field(1))
+        for button in (self.edit_button, self.up_button, self.down_button):
+            edit_actions.addWidget(button)
+        right.addLayout(edit_actions)
         self.test_button = QPushButton("Run Selected Mode")
         self.test_button.clicked.connect(self.test)
         self.stop_button = QPushButton("Stop Test")
@@ -205,8 +220,10 @@ class FollowingProcessTab(QWidget):
         plan.addWidget(self.sample_size)
         self.execution.currentIndexChanged.connect(self.execution_changed)
         self.sample_size.valueChanged.connect(self.execution_changed)
-        self.plan_output = QPlainTextEdit()
-        self.plan_output.setReadOnly(True)
+        self.plan_output = QTreeWidget()
+        self.plan_output.setHeaderLabels(['Process step', 'Configuration'])
+        self.plan_output.setMinimumHeight(190)
+        self.plan_output.itemDoubleClicked.connect(self.open_step)
         plan.addWidget(self.plan_output, 1)
         self.run_plan = QPushButton("Run Selected Mode")
         self.run_plan.clicked.connect(self.test)
@@ -223,6 +240,14 @@ class FollowingProcessTab(QWidget):
         split.setSizes([950, 350])
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.hide()
+        layout.addWidget(self.progress_bar)
+        self.run_status = QLabel('')
+        self.run_status.setWordWrap(True)
+        self.run_status.hide()
+        layout.addWidget(self.run_status)
         self.mode.currentIndexChanged.connect(self.mode_changed)
 
     def execution_changed(self, *_args):
@@ -236,7 +261,22 @@ class FollowingProcessTab(QWidget):
         self.update_plan()
 
     def update_plan(self):
-        self.plan_output.setPlainText(describe_plan(self.drafts) + "\nRun/export: " + self.execution.currentText() + (f" ({self.sample_size.value()} sample URLs)" if self.execution.currentData() == "sample" else ""))
+        self.plan_output.clear()
+        for index, draft in enumerate(self.drafts):
+            root = QTreeWidgetItem([f"{index + 1}. {draft.name}", draft.mode])
+            root.setData(0, Qt.UserRole, (index, -1))
+            self.plan_output.addTopLevelItem(root)
+            root.addChild(QTreeWidgetItem(["Load page" if index == 0 else "Follow URLs", draft.url if index == 0 else draft.source_field]))
+            group = QTreeWidgetItem(["For each record" if draft.container else "Extract page fields", draft.container])
+            root.addChild(group)
+            for row, field in enumerate(draft.fields):
+                item = QTreeWidgetItem([field.name, field.selector + " · " + field.attribute])
+                item.setData(0, Qt.UserRole, (index, row))
+                group.addChild(item)
+            if draft.next_selector:
+                root.addChild(QTreeWidgetItem(["Follow next page", f"{draft.next_selector} · max {draft.max_pages}"]))
+        self.plan_output.addTopLevelItem(QTreeWidgetItem(["Run / export", self.execution.currentText()]))
+        self.plan_output.expandAll()
         old = self.follow_field.currentText()
         self.follow_field.clear()
         self.follow_field.addItems([f.name for f in self.drafts[0].fields if f.as_url and f.attribute == "href"])
@@ -427,6 +467,48 @@ class FollowingProcessTab(QWidget):
         self.status.setText(f"{len(self.fields)} named fields. Draft URL: {self.bound_url or 'not captured'}")
         self.update_plan()
 
+    def open_step(self, item, column):
+        if self.thread is not None:
+            return
+        target = item.data(0, Qt.UserRole)
+        if target is None:
+            return
+        stage, row = target
+        self.stage_choice.setCurrentIndex(stage)
+        if row >= 0:
+            self.sidebar.setCurrentIndex(1)
+            self.table.selectRow(row)
+        else:
+            self.sidebar.setCurrentIndex(4)
+
+    def rename_field(self):
+        row = self.table.currentRow()
+        if not 0 <= row < len(self.fields):
+            return
+        old = self.fields[row]
+        name, ok = QInputDialog.getText(self, "Rename field", "Field name:", text=old.name)
+        if not ok:
+            return
+        try:
+            new = validate_field(name, old.selector, old.attribute, old.as_url)
+            if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
+                raise ValueError("Choose a unique, non-reserved field name.")
+            self.fields[row] = new
+            if self.active_stage == 0 and len(self.drafts) > 1 and self.drafts[1].source_field == old.name:
+                self.drafts[1].source_field = new.name
+            self.refresh()
+            self.table.selectRow(row)
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def move_field(self, offset):
+        row = self.table.currentRow()
+        target = row + offset
+        if 0 <= row < len(self.fields) and 0 <= target < len(self.fields):
+            self.fields[row], self.fields[target] = self.fields[target], self.fields[row]
+            self.refresh()
+            self.table.selectRow(target)
+
     def remove(self):
         row = self.table.currentRow()
         if 0 <= row < len(self.fields):
@@ -463,7 +545,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.remove_button, self.clear_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.remove_button, self.clear_button, self.edit_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
@@ -478,11 +560,20 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
             return
         self.output.clear()
+        self.run_stages = config
+        self.run_stage_index = 0
+        self.stopping = False
+        self.run_outcome = ''
+        self.progress_bar.setRange(0, 0)
+        self.progress_bar.show()
+        self.run_status.setText('Starting process…')
+        self.run_status.show()
         self.worker = FollowingTestWorker(config)
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.result.connect(self.show_result)
+        self.worker.progress.connect(self.show_progress, Qt.QueuedConnection)
         self.worker.failed.connect(self.show_error)
         self.worker.finished.connect(self.thread.quit)
         self.worker.finished.connect(self.worker.deleteLater)
@@ -493,20 +584,50 @@ class FollowingProcessTab(QWidget):
         self.sidebar.setCurrentIndex(2)
         self.thread.start()
 
+    @Slot(object)
+    def show_progress(self, event):
+        if self.stopping or self.run_outcome or not self.run_stages:
+            return
+        self.run_stage_index, message, done, total = progress_view(event, self.run_stages, self.run_stage_index)
+        if message:
+            self.run_status.setText(message)
+        if total is not None:
+            self.progress_bar.setRange(0, total)
+            if total:
+                self.progress_bar.setValue(done)
+                self.progress_bar.setFormat('%v / %m inputs processed')
+
     def show_result(self, result):
+        self.run_outcome = result['status']
+        self.run_status.setText(f"{self.run_outcome.capitalize()} — {sum(len(s['pages']) for s in result['stages'])} pages, {sum(len(s['records']) for s in result['stages'])} records, {sum(len(s['errors']) for s in result['stages'])} errors")
         self.output.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
         coverage = result.get("coverage", [])
         self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]) + "".join(f" | {c['stage']}: {c['scheduled']}/{c['discovered']} URLs scheduled, {c['not_scheduled']} skipped by limit" for c in coverage))
 
     def show_error(self, error):
+        self.run_outcome = "failed"
+        self.run_status.setText("Test failed: " + error)
         self.status.setText("Test failed: " + error)
 
     def stop(self):
         if self.worker is not None:
+            self.stopping = True
             self.worker.cancelled.set()
+            self.run_status.setText('Stopping — waiting for current operation…')
+            self.stop_button.setEnabled(False)
+            self.results_stop.setEnabled(False)
             self.status.setText("Stop requested; waiting for current operation.")
 
     def finished(self):
         self.thread = None
         self.worker = None
         self.busy(False)
+        if self.run_outcome == 'completed':
+            self.progress_bar.setRange(0, 1)
+            self.progress_bar.setValue(1)
+            self.progress_bar.setFormat('Completed')
+        else:
+            self.progress_bar.hide()
+            if not self.run_outcome:
+                self.run_status.setText('Stopped' if self.stopping else 'Process ended without a report')
+        self.run_stages = []
