@@ -13,6 +13,7 @@ from ..core.following_process import validate_field, make_config, extract_named,
 from .visual_inspector import VisualInspector
 from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view
 from ..core.workflow import run_workflow
+from ..core.process_storage import save_process, load_process
 from ..core.workflow_export import generate_workflow_script
 from urllib.parse import urljoin
 
@@ -86,10 +87,23 @@ class FollowingProcessTab(QWidget):
         self.mode.addItem("Selenium", "selenium")
         self.load_button = QPushButton("Load Website")
         self.load_button.clicked.connect(self.load)
+        self.preview_saved_button = QPushButton('Preview Saved Page')
+        self.preview_saved_button.clicked.connect(self.preview_saved_page)
         self.url.returnPressed.connect(self.load)
-        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button):
+        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button, self.preview_saved_button):
             bar.addWidget(w, 1 if w is self.url else 0)
         layout.addLayout(bar)
+        config_bar = QHBoxLayout()
+        self.save_config_button = QPushButton("Save Process")
+        self.open_config_button = QPushButton("Load Process")
+        self.save_config_button.clicked.connect(self.save_draft)
+        self.open_config_button.clicked.connect(self.open_draft)
+        self.config_path = None
+        self.config_label = QLabel("Unsaved process")
+        config_bar.addWidget(self.save_config_button)
+        config_bar.addWidget(self.open_config_button)
+        config_bar.addWidget(self.config_label, 1)
+        layout.addLayout(config_bar)
         note = QLabel("Load a visual preview, enable Inspect Elements, click an element, choose its attribute, enter New field name and click Add Field. Test Fields uses the selected Requests/Selenium method, not the embedded browser session.")
         note.setWordWrap(True)
         layout.addWidget(note)
@@ -320,7 +334,7 @@ class FollowingProcessTab(QWidget):
         self.update_plan()
 
     def selected_link(self):
-        if not self.inspector or not self.inspector.inspect_button.isEnabled() or not self.inspector.selected_data.get("attributes", {}).get("href"):
+        if not self.preview_host.isVisible() or not self.inspector or not self.inspector.inspect_button.isEnabled() or not self.inspector.selected_data.get("attributes", {}).get("href"):
             raise ValueError("Inspect a link with an href first.")
         if self.bound_url != self.inspector.browser.url().toString():
             raise ValueError("Return to the current draft page first.")
@@ -371,7 +385,7 @@ class FollowingProcessTab(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
 
-    def switch_stage(self, index):
+    def switch_stage(self, index, preview=True):
         if not 0 <= index < len(self.drafts):
             return
         self.active_stage = index
@@ -385,7 +399,9 @@ class FollowingProcessTab(QWidget):
         self.container_choices.clear()
         self.container_choices.addItem(draft.container)
         self.refresh()
-        if self.inspector and draft.url:
+        if preview and self.inspector and draft.url:
+            self.preview_host.show()
+            self.capture_scroll.setEnabled(True)
             self.inspector.navigate(draft.url)
             self.sidebar.setCurrentIndex(0)
 
@@ -422,6 +438,13 @@ class FollowingProcessTab(QWidget):
         self.fields = draft.fields
         self.bound_url = url
         self.refresh()
+        self.ensure_inspector()
+        self.preview_host.show()
+        self.capture_scroll.setEnabled(True)
+        self.sidebar.setCurrentIndex(0)
+        self.inspector.navigate(url)
+
+    def ensure_inspector(self):
         if self.inspector is None:
             self.placeholder.hide()
             self.inspector = CaptureInspector(self.url.text, self)
@@ -430,11 +453,67 @@ class FollowingProcessTab(QWidget):
             self.preview_layout.addWidget(self.inspector)
             self.capture_scroll.setWidget(self.inspector.inspector_panel)
             self.inspector.inspector_panel.show()
+
+    def save_draft(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save teaching process", str(self.config_path or self.main.default_export_path("website_process.json")), "Process JSON (*.json)")
+        if not path:
+            return
+        try:
+            save_process(path, self.drafts, self.execution.currentData(), self.sample_size.value())
+            self.config_path = Path(path)
+            self.config_label.setText(self.config_path.name)
+            self.status.setText("Process saved: " + path)
+        except Exception as exc:
+            self.status.setText("Save failed: " + str(exc))
+
+    def open_draft(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load teaching process", str(self.config_path or self.main.default_export_path("website_process.json")), "Process JSON (*.json)")
+        if not path:
+            return
+        try:
+            drafts, mode, sample = load_process(path)
+        except Exception as exc:
+            self.status.setText("Load failed: " + str(exc))
+            return
+        if any(d.url or d.fields for d in self.drafts) and QMessageBox.question(self, "Replace process?", "Replace the current teaching process? Unsaved changes will be lost.") != QMessageBox.Yes:
+            return
+        self.drafts = drafts
+        self.stage_choice.blockSignals(True)
+        self.stage_choice.clear()
+        for i, draft in enumerate(drafts):
+            self.stage_choice.addItem(f"{i+1}. {draft.name}")
+        self.stage_choice.setCurrentIndex(0)
+        self.stage_choice.blockSignals(False)
+        self.execution.blockSignals(True)
+        self.sample_size.blockSignals(True)
+        self.execution.setCurrentIndex(self.execution.findData(mode))
+        self.sample_size.setValue(sample)
+        self.execution.blockSignals(False)
+        self.sample_size.blockSignals(False)
+        self.sample_size.setEnabled(mode == "sample")
+        self.config_path = Path(path)
+        self.config_label.setText(self.config_path.name)
+        self.switch_stage(0, preview=False)
+        if self.inspector:
+            self.inspector.stop()
+            self.preview_host.hide()
+        self.capture_scroll.setEnabled(False)
+        self.sidebar.setCurrentIndex(4)
+        self.status.setText("Process loaded. Use Preview Saved Page to inspect, or run/export directly.")
+
+    def preview_saved_page(self):
+        draft = self.drafts[self.active_stage]
+        if not draft.url:
+            self.status.setText("No saved URL for this stage.")
+            return
+        self.ensure_inspector()
+        self.preview_host.show()
+        self.capture_scroll.setEnabled(True)
+        self.inspector.navigate(draft.url)
         self.sidebar.setCurrentIndex(0)
-        self.inspector.navigate(url)
 
     def capture(self, name, selector, attribute, url, as_url):
-        if self.thread is not None:
+        if self.thread is not None or not self.preview_host.isVisible():
             return
         if self.fields and url != self.bound_url:
             self.status.setText("Page changed. Clear fields before capturing from a different URL.")
@@ -545,11 +624,12 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.remove_button, self.clear_button, self.edit_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
         self.sidebar.setTabEnabled(0, not active)
+        self.capture_scroll.setEnabled(not active and not self.preview_host.isHidden())
 
     def test(self):
         if self.thread is not None:
