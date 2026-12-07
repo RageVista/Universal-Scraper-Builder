@@ -5,6 +5,8 @@ from .following_process import NamedField, make_config
 from .models import SiteConfig
 from .workflow import Stage, validate_stages
 
+MAX_STAGES = 5
+
 @dataclass
 class PageDraft:
     name: str
@@ -25,8 +27,8 @@ def build_stages(drafts, execution='full', sample_limit=5):
     if execution == 'directory':
         drafts = drafts[:1]
     stages = []
-    if not 1 <= len(drafts) <= 2:
-        raise ValueError("Configure one directory and optionally one detail page.")
+    if not 1 <= len(drafts) <= MAX_STAGES:
+        raise ValueError("Configure between one and five sequential page stages.")
     for index, draft in enumerate(drafts):
         config = make_config(draft.url, draft.mode, draft.fields)
         if not 1 <= draft.max_pages <= 100 or not 1 <= draft.max_inputs <= 1000:
@@ -45,10 +47,12 @@ def build_stages(drafts, execution='full', sample_limit=5):
         elif draft.max_pages > 1:
             raise ValueError("Select a Next Page link before increasing the page limit.")
         if index and not draft.source_field:
-            raise ValueError("Choose a directory URL field for the detail page.")
+            raise ValueError("Choose a URL field from the preceding stage.")
+        if index and not any(f.name == draft.source_field and f.as_url and f.attribute == "href" for f in drafts[index-1].fields):
+            raise ValueError(f"{draft.name}: select a URL field from the preceding stage.")
         stage = Stage(draft.name, SiteConfig(draft.name, config["url"], draft.mode, rules,
                       draft.max_pages, record_container=draft.container),
-                      source_stage=stages[0].id if index else "",
+                      source_stage=stages[-1].id if index else "",
                       source_field=draft.source_field if index else "",
                       max_inputs=(min(sample_limit, draft.max_inputs) if execution == 'sample' else draft.max_inputs) if index else 1, workers=1, request_delay=1.0)
         stages.append(stage)
@@ -93,7 +97,6 @@ def coverage_summary(report, stages):
                 except (ValueError, TypeError, AttributeError):
                     continue
         child = rows.get(stage.id, {})
-        successful = {(page["url"], page["parent_id"]) for page in child.get("pages", [])}
         # Redirected URLs and pagination may differ from input URLs: report
         # processed jobs separately, not as a count of successful records.
         scheduled = child.get("inputs", 0)

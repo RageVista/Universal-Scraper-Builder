@@ -40,3 +40,49 @@ class ProcessStorageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_process(path,[PageDraft("Directory", "https://user:pass@example.com")],"full",5)
             self.assertEqual(path.read_bytes(),before)
+
+
+    def test_three_stage_roundtrip_and_links(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        from universal_scraper_builder.core.workflow import run_workflow
+        from universal_scraper_builder.core.fetch import FetchedPage
+        from threading import Event
+        root = PageDraft("Directory", "https://example.com/", fields=[validate_field("book","a","href",True)], container="article")
+        child = PageDraft("Details", "https://example.com/book", fields=[validate_field("category","a","href",True)],source_field="book")
+        leaf = PageDraft("Category", "https://example.com/category", fields=[validate_field("title","h1")],source_field="category")
+        drafts = [root,child,leaf]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"process.json"
+            save_process(path,drafts,"full",5)
+            self.assertEqual(load_process(path),(drafts,"full",5))
+        stages = build_stages(drafts)
+        self.assertEqual(stages[2].source_stage,stages[1].id)
+        for stage in stages:
+            stage.request_delay = 0
+        pages = {root.url:'<article><a href="/book">Book</a></article>',child.url:'<a href="/category">Category</a>',leaf.url:'<h1>Category</h1>'}
+        def fetcher(url, mode, **kwargs):
+            return FetchedPage(url,pages[url],200,mode)
+        report = run_workflow(stages,Event(),fetcher=fetcher)
+        self.assertEqual([len(s["records"]) for s in report["stages"]],[1,1,1])
+        self.assertEqual(report["stages"][2]["records"][0]["parent_id"],report["stages"][1]["records"][0]["id"])
+
+    def test_stage_limit(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        with self.assertRaises(ValueError):
+            build_stages([PageDraft("Directory")]*6)
+
+    def test_third_stage_invalid_source(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        root = PageDraft("Directory","https://example.com/",fields=[validate_field("book","a","href",True)])
+        child = PageDraft("Details","https://example.com/book",fields=[validate_field("title","h1")],source_field="book")
+        leaf = PageDraft("Category","https://example.com/category",fields=[validate_field("title","h1")],source_field="book")
+        with self.assertRaises(ValueError):
+            build_stages([root,child,leaf])
+
+    def test_three_stage_export(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        from universal_scraper_builder.core.workflow_export import generate_workflow_script
+        root = PageDraft("Directory","https://example.com/",fields=[validate_field("book","a","href",True)])
+        child = PageDraft("Details","https://example.com/book",fields=[validate_field("category","a","href",True)],source_field="book")
+        leaf = PageDraft("Category","https://example.com/category",fields=[validate_field("title","h1")],source_field="category")
+        compile(generate_workflow_script(build_stages([root,child,leaf])), "export.py", "exec")

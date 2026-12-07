@@ -35,3 +35,11 @@ User confirmed P11.3 execution modes and table tests, supplied full and exported
 ### P11.4 persistence
 
 Added Save/Load Process JSON with versioned bounded data-only validation, atomic replacement, incomplete draft support, explicit replacement confirmation, saved stage preview without clearing fields, no automatic network on load. Preserves both stages, fields, selectors, pagination, method, link source, limits and run mode. Six tests added (346 expected including prior progress/tree tests). Windows validation pending. Combined output and arbitrary action editing remain pending.
+
+### P11.4 sign-off — 7 December 2026
+
+User reports 346/346 regression tests, compilation, 32/32 manual checks passed. Mixed-content warning on Books to Scrape is Qt WebEngine blocking the site's HTTP jQuery script on an HTTPS page; no functional failure reported. No browser security settings changed.
+
+### P11.5 sequential linked stages
+
+Up to five sequential page stages; each follows a named href URL field from its immediate predecessor. Existing version 1 teaching JSON stays compatible. Full/sample limits apply separately to each linked stage; directory-only runs root. Append from last stage, remove a stage with its dependent tail after confirmation, rename propagates to immediate child, removal/clear protects linked fields. Replacing an earlier stage clears later dependents after confirmation. No arbitrary branching or shared-URL dedup across parents. Four additional tests (350 expected), GUI and regression validation pending.

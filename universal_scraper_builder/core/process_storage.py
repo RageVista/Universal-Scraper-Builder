@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from soupsieve import compile as compile_selector
 from .fetch import validate_url
 from .following_process import validate_field
-from .process_plan import PageDraft
+from .process_plan import PageDraft, MAX_STAGES
 
 MAX_BYTES = 1024 * 1024
 
@@ -19,8 +19,8 @@ def decode_process(data):
     if mode not in ("full", "sample", "directory") or type(sample) is not int or not 1 <= sample <= 1000:
         raise ValueError("Invalid execution settings.")
     pages = data.get("pages")
-    if not isinstance(pages, list) or not 1 <= len(pages) <= 2:
-        raise ValueError("Expected one or two page stages.")
+    if not isinstance(pages, list) or not 1 <= len(pages) <= MAX_STAGES:
+        raise ValueError("Expected one to five page stages.")
     drafts = []
     for i, page in enumerate(pages):
         if not isinstance(page, dict):

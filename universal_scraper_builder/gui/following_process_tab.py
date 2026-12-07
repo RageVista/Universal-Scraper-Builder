@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineE
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
 from .visual_inspector import VisualInspector
-from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view
+from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view, MAX_STAGES
 from ..core.workflow import run_workflow
 from ..core.process_storage import save_process, load_process
 from ..core.workflow_export import generate_workflow_script
@@ -209,11 +209,14 @@ class FollowingProcessTab(QWidget):
         self.clear_next.clicked.connect(self.unset_next)
         plan.addWidget(self.clear_next)
         self.follow_field = QComboBox()
-        plan.addWidget(QLabel("Directory URL field to follow"))
+        plan.addWidget(QLabel("Current page URL field to follow"))
         plan.addWidget(self.follow_field)
-        self.detail_button = QPushButton("Add detail page / open selected example")
+        self.detail_button = QPushButton("Add next page stage from selected link")
         self.detail_button.clicked.connect(self.add_detail)
         plan.addWidget(self.detail_button)
+        self.remove_stage_button = QPushButton('Remove current stage and later stages')
+        self.remove_stage_button.clicked.connect(self.remove_stage)
+        plan.addWidget(self.remove_stage_button)
         self.inputs = QSpinBox()
         self.inputs.setRange(1, 1000)
         self.inputs.setValue(1000)
@@ -293,10 +296,11 @@ class FollowingProcessTab(QWidget):
         self.plan_output.expandAll()
         old = self.follow_field.currentText()
         self.follow_field.clear()
-        self.follow_field.addItems([f.name for f in self.drafts[0].fields if f.as_url and f.attribute == "href"])
+        self.follow_field.addItems([f.name for f in self.drafts[self.active_stage].fields if f.as_url and f.attribute == "href"])
         if old:
             self.follow_field.setCurrentText(old)
-        self.detail_button.setEnabled(self.active_stage == 0 and len(self.drafts) == 1)
+        self.detail_button.setEnabled(self.active_stage == len(self.drafts)-1 and len(self.drafts) < MAX_STAGES)
+        self.remove_stage_button.setEnabled(self.active_stage > 0)
         d = self.drafts[self.active_stage]
         self.pages.blockSignals(True)
         self.pages.setValue(d.max_pages)
@@ -304,7 +308,7 @@ class FollowingProcessTab(QWidget):
         self.inputs.blockSignals(True)
         self.inputs.setValue(d.max_inputs)
         self.inputs.blockSignals(False)
-        self.inputs.setEnabled(self.active_stage == 1)
+        self.inputs.setEnabled(self.active_stage > 0)
 
     def show_candidates(self, rows):
         self.container_choices.clear()
@@ -369,21 +373,37 @@ class FollowingProcessTab(QWidget):
 
     def add_detail(self):
         try:
-            if self.active_stage != 0 or len(self.drafts) != 1:
-                raise ValueError("Only one detail stage is supported for now.")
+            if self.active_stage != len(self.drafts)-1 or len(self.drafts) >= MAX_STAGES:
+                raise ValueError("Add stages from the last page, up to five stages.")
             name = self.follow_field.currentText()
             field = next((f for f in self.fields if f.name == name and f.as_url and f.attribute == "href"), None)
             if not field:
-                raise ValueError("Capture a book URL field using href and Resolve relative URLs.")
+                raise ValueError("Capture a URL field using href and Resolve relative URLs.")
             href = self.selected_link()
             if self.inspector.selected_data.get("selector") != field.selector:
                 raise ValueError("Inspect an example of the chosen URL field again.")
             url = validate_url(urljoin(self.bound_url, href))
-            self.drafts.append(PageDraft("Details", url=url, mode=self.mode.currentData(), source_field=name))
-            self.stage_choice.addItem("2. Details")
-            self.stage_choice.setCurrentIndex(1)
+            index = len(self.drafts)
+            label = "Details" if index == 1 else f"Details {index}"
+            self.drafts.append(PageDraft(label, url=url, mode=self.mode.currentData(), source_field=name))
+            self.stage_choice.addItem(f"{index+1}. {label}")
+            self.stage_choice.setCurrentIndex(index)
         except Exception as exc:
             self.status.setText(str(exc))
+
+    def remove_stage(self):
+        index = self.active_stage
+        if index == 0 or self.thread is not None:
+            return
+        if QMessageBox.question(self, "Remove stages?", "Remove this stage and all later dependent stages?") != QMessageBox.Yes:
+            return
+        del self.drafts[index:]
+        self.stage_choice.blockSignals(True)
+        while self.stage_choice.count() > index:
+            self.stage_choice.removeItem(self.stage_choice.count()-1)
+        self.stage_choice.setCurrentIndex(index-1)
+        self.stage_choice.blockSignals(False)
+        self.switch_stage(index-1)
 
     def switch_stage(self, index, preview=True):
         if not 0 <= index < len(self.drafts):
@@ -420,13 +440,13 @@ class FollowingProcessTab(QWidget):
             return
         if self.fields and QMessageBox.question(self, "Replace draft?", "Loading a new page clears captured fields. Continue?") != QMessageBox.Yes:
             return
-        if self.active_stage == 0 and len(self.drafts) > 1:
-            if QMessageBox.question(self, "Replace directory?", "Loading a different directory removes the detail stage. Continue?") != QMessageBox.Yes:
+        if self.active_stage < len(self.drafts)-1:
+            if QMessageBox.question(self, "Replace stage?", "Loading a different page removes all later dependent stages. Continue?") != QMessageBox.Yes:
                 return
-            self.drafts = [PageDraft("Directory")]
+            del self.drafts[self.active_stage+1:]
             self.stage_choice.blockSignals(True)
-            self.stage_choice.clear()
-            self.stage_choice.addItem("1. Directory")
+            while self.stage_choice.count() > len(self.drafts):
+                self.stage_choice.removeItem(self.stage_choice.count()-1)
             self.stage_choice.blockSignals(False)
         draft = self.drafts[self.active_stage]
         draft.fields.clear()
@@ -573,8 +593,8 @@ class FollowingProcessTab(QWidget):
             if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
                 raise ValueError("Choose a unique, non-reserved field name.")
             self.fields[row] = new
-            if self.active_stage == 0 and len(self.drafts) > 1 and self.drafts[1].source_field == old.name:
-                self.drafts[1].source_field = new.name
+            if self.active_stage+1 < len(self.drafts) and self.drafts[self.active_stage+1].source_field == old.name:
+                self.drafts[self.active_stage+1].source_field = new.name
             self.refresh()
             self.table.selectRow(row)
         except Exception as exc:
@@ -591,10 +611,16 @@ class FollowingProcessTab(QWidget):
     def remove(self):
         row = self.table.currentRow()
         if 0 <= row < len(self.fields):
+            if self.active_stage+1 < len(self.drafts) and self.fields[row].name == self.drafts[self.active_stage+1].source_field:
+                self.status.setText("Remove dependent stages before removing their source field.")
+                return
             del self.fields[row]
             self.refresh()
 
     def clear(self):
+        if self.active_stage+1 < len(self.drafts):
+            self.status.setText("Remove dependent stages before clearing fields.")
+            return
         if self.fields and QMessageBox.question(self, "Clear fields?", "Remove all captured fields?") == QMessageBox.Yes:
             self.fields.clear()
             self.refresh()
