@@ -16,12 +16,13 @@ This section records why features were built, how to reproduce tests, and what w
 | [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
 | [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
 | [P10](phases/P10-release-packaging.md) | Release and executable packaging | Version 1.0.0 validated; development complete |
-
-| [P11](phases/P11-website-following-process.md) | Website Following Process | P11.1 validation pending |
+| [P11](phases/P11-website-following-process.md) | Website Following Process | RC validated; merged into dev; final release verification pending |
 
 ![Roadmap](images/roadmap.svg)
 
 ## How to read the records
+
+- [P11 release validation](releases/P11-validation.md): 365 regression tests and 16 final RC packaging checks; final version verification gate.
 
 - [P10 final validation](releases/P10-validation.md): final 1.0.0 sign-off and release limitations.
 

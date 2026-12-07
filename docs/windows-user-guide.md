@@ -1,4 +1,4 @@
-# Universal Scraper Builder — Windows 1.1.0-rc1
+# Universal Scraper Builder — Windows 1.1.0
 
 Extract the entire ZIP into a writable folder. Keep UniversalScraperBuilder.exe and _internal together. Double-click the executable or launch from PowerShell. This is an unsigned 64-bit Windows distribution with diagnostic console, not an installer. Do not bypass Windows security warnings for untrusted downloads.
 
@@ -9,7 +9,7 @@ Open Workflow Builder, load the bundled Books to Scrape demo, validate and run. 
 
 ## Website Following Process
 
-Open the tab, load an authorized website, inspect and name fields, configure repeating records and pagination, then add linked page stages as needed. Save Process stores the editable JSON draft. Load Process does not navigate automatically: click Preview Saved Page to inspect. Use Run Selected Mode for extraction and Python for output formatting and export. Right-click process steps to remove them; New / Clear Process never deletes saved files.
+Open the tab, load an authorized website, inspect and name fields, configure repeating records and pagination, then add linked page stages as needed. Save Process stores the editable JSON draft. Load Process does not navigate automatically: click Preview Saved Page to inspect. Use Run Selected Mode for extraction and Python for output formatting and export. Right-click process steps to remove them; New / Clear Process never deletes saved files. Test Website Connection checks the selected method without clearing fields. In Fields, optionally skip empty records or mark required fields. In Process, configure a parent group and set fields to Parent scope for inherited headings; require a child-specific field to filter placeholder records. Results displays field-match and filtering statistics. A retrieved page is not proof of access permission or correct extraction.
 
 ## Data
 Settings About and Data show the actual data directory, normally LocalAppData/Universal Scraper Builder. Replacing the program folder does not intentionally replace saved data. First-run migration copies one existing data folder without merging or overwriting. Close other instances before creating backups. Backups contain saved data, not unsaved edits, and are unencrypted.

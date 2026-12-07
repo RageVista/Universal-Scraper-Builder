@@ -1,8 +1,8 @@
 """Single source of application release identity; no GUI dependencies."""
 APP_NAME = "Universal Scraper Builder"
 VERSION = "1.1.0"
-RELEASE_STAGE = "rc1"
-MILESTONE = "P11.8"
+RELEASE_STAGE = ""
+MILESTONE = "P11.9"
 
 def version_string():
     return VERSION + ("-"+RELEASE_STAGE if RELEASE_STAGE else "")

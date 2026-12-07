@@ -1,8 +1,8 @@
-# Universal Scraper Builder — 1.1.0-rc1
+# Universal Scraper Builder — 1.1.0
 
 A standalone Python 3.12+ / PySide6 desktop application for discovering website structure, building configurable extraction workflows, testing selectors and exporting standalone Python scrapers.
 
-**Current milestone:** P11.8 — Website Following Process release candidate. Previous feature and stability checks passed; new context menu and packaged Windows validation pending. Stable 1.0.0 retained on main and dev.
+**Current milestone:** P11.9 — Website Following Process. Release candidate passed 365 regression tests and 16 final Windows packaging checks (user-run). Integrated into dev; final 1.1.0 binary validation and stable promotion pending.
 
 ## Documentation
 
@@ -30,6 +30,7 @@ A standalone Python 3.12+ / PySide6 desktop application for discovering website 
 - [P10 packaging roadmap](docs/phases/P10-release-packaging.md)
 
 - [P11 Website Following Process](docs/phases/P11-website-following-process.md)
+- [P11 release validation](docs/releases/P11-validation.md)
 
 ## Setup (Windows PowerShell)
 
@@ -79,7 +80,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory tests/fixtures
 
 ## Website Following Process
 
-Teach a website using the embedded preview and named fields. Configure repeating records, pagination and up to five sequential linked stages. Save/Load Process retains the teaching draft; New / Clear Process resets only the in-memory draft. Right-click fields or stages in the Process tree to remove them with confirmation. Choose staged, combined or nested output and export a standalone Python workflow. No automatic website load when opening saved configurations.
+Teach a website using the embedded preview and named fields. Configure repeating records, pagination and up to five sequential linked stages. Save/Load Process retains the teaching draft; New / Clear Process resets only the in-memory draft. Right-click fields or stages in the Process tree to remove them with confirmation. Choose staged, combined or nested output and export a standalone Python workflow. No automatic website load when opening saved configurations. Test Website Connection checks the selected fetch method separately. Optional per-stage empty-record filtering, required fields and field-match statistics help assess extraction quality. Configure an enclosing parent group and inherited fields for two-level same-page layouts. Mark a child-specific field as required to exclude placeholders that inherit a heading.
 
 ## Scope and safety
 
