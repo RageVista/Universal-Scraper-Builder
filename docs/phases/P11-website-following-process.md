@@ -43,3 +43,11 @@ User reports 346/346 regression tests, compilation, 32/32 manual checks passed. 
 ### P11.5 sequential linked stages
 
 Up to five sequential page stages; each follows a named href URL field from its immediate predecessor. Existing version 1 teaching JSON stays compatible. Full/sample limits apply separately to each linked stage; directory-only runs root. Append from last stage, remove a stage with its dependent tail after confirmation, rename propagates to immediate child, removal/clear protects linked fields. Replacing an earlier stage clears later dependents after confirmation. No arbitrary branching or shared-URL dedup across parents. Four additional tests (350 expected), GUI and regression validation pending.
+
+### P11.5 sign-off
+
+User reports 350/350 regression and 23/23 manual checks passed, including independent three-stage export. Mixed-content and document.write warnings are website-originated; browser protections unchanged.
+
+### P11.6 field properties and cleanup
+
+Edit name, selector, attribute, URL flag and up to 20 ordered built-in cleanup operations; manual sample preview; no custom code. Existing rename retains cleanup, linked URL type protected. Version 1 saved drafts remain readable; optional transformations stored and passed to shared workflow runtime and standalone workflow export. Legacy single-page generator rejects cleanup rather than silently ignoring it. Four tests added (354 expected). Automatic duplicate-prefix removal, live DOM preview and label-based table matching remain pending. Windows validation pending.

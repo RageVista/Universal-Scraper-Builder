@@ -86,3 +86,36 @@ class ProcessStorageTests(unittest.TestCase):
         child = PageDraft("Details","https://example.com/book",fields=[validate_field("category","a","href",True)],source_field="book")
         leaf = PageDraft("Category","https://example.com/category",fields=[validate_field("title","h1")],source_field="category")
         compile(generate_workflow_script(build_stages([root,child,leaf])), "export.py", "exec")
+
+
+    def test_cleanup_roundtrip_and_workflow(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        from universal_scraper_builder.core.analyzer import page_result
+        f = validate_field("title","h1","text",False,[{"op":"remove","a":"...more"},{"op":"strip"}])
+        drafts = [PageDraft("Directory","https://example.com/",fields=[f])]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"cleanup.json"
+            save_process(path,drafts,"full",5)
+            self.assertEqual(load_process(path),(drafts,"full",5))
+        stage = build_stages(drafts)[0]
+        self.assertEqual(page_result("<h1>Example ...more</h1>",drafts[0].url,stage.config.selectors)["data"],{"title":["Example"]})
+
+    def test_cleanup_rejects_custom_code(self):
+        with self.assertRaises(ValueError):
+            validate_field("title","h1","text",False,[{"op":"custom_python","code":"def transform(value): return value"}])
+
+    def test_cleanup_bad_split(self):
+        with self.assertRaises(ValueError):
+            validate_field("title","h1","text",False,[{"op":"split","a":" ","b":"invalid"}])
+
+    def test_cleanup_export_configuration(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        from universal_scraper_builder.core.workflow_export import generate_workflow_script
+        steps = [{"op":"replace","a":"old","b":"new"}]
+        draft = PageDraft("Directory","https://example.com/",fields=[validate_field("title","h1","text",False,steps)])
+        source = generate_workflow_script(build_stages([draft]))
+        namespace = {"__name__":"test"}
+        exec(compile(source,"export.py","exec"),namespace)
+        stage = namespace["stages_from_data"](namespace["CONFIG"])[0]
+        self.assertEqual(stage.config.selectors["title"]["transformations"],steps)
+        self.assertEqual(namespace["page_result"]("<h1>old</h1>",draft.url,stage.config.selectors)["data"],{"title":["new"]})

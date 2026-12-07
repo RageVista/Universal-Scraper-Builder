@@ -40,7 +40,8 @@ def build_stages(drafts, execution='full', sample_limit=5):
             if f["name"] == "next_page":
                 raise ValueError("Use the dedicated Next Page control for pagination.")
             rules[f["name"]] = {"selector": f["selector"], "attribute": f["attribute"],
-                                "value_type": "url" if f["as_url"] else "text"}
+                                "value_type": "url" if f["as_url"] else "text",
+                                "transformations": f["transformations"]}
         if draft.next_selector:
             compile_selector(draft.next_selector)
             rules["next_page"] = {"selector": draft.next_selector, "attribute": "href", "value_type": "url"}

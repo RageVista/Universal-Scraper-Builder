@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot, Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QPlainTextEdit, QSplitter, QFileDialog, QMessageBox,
-    QTabWidget, QScrollArea, QSpinBox, QProgressBar, QTreeWidget, QTreeWidgetItem, QInputDialog,
+    QTabWidget, QScrollArea, QSpinBox, QProgressBar, QTreeWidget, QTreeWidgetItem, QInputDialog, QDialog, QFormLayout, QDialogButtonBox, QCheckBox,
     )
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
@@ -14,6 +14,7 @@ from .visual_inspector import VisualInspector
 from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view, MAX_STAGES
 from ..core.workflow import run_workflow
 from ..core.process_storage import save_process, load_process
+from ..core.transformations import apply_transformations
 from ..core.workflow_export import generate_workflow_script
 from urllib.parse import urljoin
 
@@ -147,6 +148,10 @@ class FollowingProcessTab(QWidget):
         for button in (self.edit_button, self.up_button, self.down_button):
             edit_actions.addWidget(button)
         right.addLayout(edit_actions)
+        self.properties_button = QPushButton('Edit Field / Cleanup')
+        self.properties_button.clicked.connect(self.edit_field)
+        right.addWidget(self.properties_button)
+        self.table.cellDoubleClicked.connect(lambda *_: self.edit_field())
         self.test_button = QPushButton("Run Selected Mode")
         self.test_button.clicked.connect(self.test)
         self.stop_button = QPushButton("Stop Test")
@@ -287,7 +292,7 @@ class FollowingProcessTab(QWidget):
             group = QTreeWidgetItem(["For each record" if draft.container else "Extract page fields", draft.container])
             root.addChild(group)
             for row, field in enumerate(draft.fields):
-                item = QTreeWidgetItem([field.name, field.selector + " · " + field.attribute])
+                item = QTreeWidgetItem([field.name, field.selector + " · " + field.attribute + (f" · {len(field.transformations)} cleanup steps" if field.transformations else "")])
                 item.setData(0, Qt.UserRole, (index, row))
                 group.addChild(item)
             if draft.next_selector:
@@ -580,6 +585,30 @@ class FollowingProcessTab(QWidget):
         else:
             self.sidebar.setCurrentIndex(4)
 
+    def edit_field(self):
+        if self.thread is not None:
+            return
+        row = self.table.currentRow()
+        if not 0 <= row < len(self.fields):
+            return
+        old = self.fields[row]
+        dialog = FieldPropertiesDialog(old, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        new = dialog.field
+        if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
+            self.status.setText("Choose a unique, non-reserved field name.")
+            return
+        child = self.drafts[self.active_stage+1] if self.active_stage+1 < len(self.drafts) else None
+        if child and child.source_field == old.name:
+            if not new.as_url or new.attribute != "href":
+                self.status.setText("A linked field must retain href and URL extraction.")
+                return
+            child.source_field = new.name
+        self.fields[row] = new
+        self.refresh()
+        self.table.selectRow(row)
+
     def rename_field(self):
         row = self.table.currentRow()
         if not 0 <= row < len(self.fields):
@@ -589,7 +618,7 @@ class FollowingProcessTab(QWidget):
         if not ok:
             return
         try:
-            new = validate_field(name, old.selector, old.attribute, old.as_url)
+            new = validate_field(name, old.selector, old.attribute, old.as_url, old.transformations)
             if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
                 raise ValueError("Choose a unique, non-reserved field name.")
             self.fields[row] = new
@@ -650,7 +679,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
@@ -737,3 +766,129 @@ class FollowingProcessTab(QWidget):
             if not self.run_outcome:
                 self.run_status.setText('Stopped' if self.stopping else 'Process ended without a report')
         self.run_stages = []
+
+
+class FieldPropertiesDialog(QDialog):
+    """Edit declarative extraction settings and preview ordered string cleanup."""
+    def __init__(self, field, parent=None):
+        super().__init__(parent)
+        from copy import deepcopy
+        self.setWindowTitle("Edit Field / Cleanup")
+        self.resize(650, 600)
+        self.steps = deepcopy(field.transformations)
+        self.field = None
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit(field.name)
+        self.selector = QLineEdit(field.selector)
+        self.attribute = QLineEdit(field.attribute)
+        self.as_url = QCheckBox("Resolve relative URLs")
+        self.as_url.setChecked(field.as_url)
+        for label, widget in (("Field name", self.name), ("CSS selector", self.selector), ("Attribute", self.attribute)):
+            form.addRow(label, widget)
+        form.addRow(self.as_url)
+        layout.addLayout(form)
+        layout.addWidget(QLabel("Cleanup steps (applied in order before URL resolution)"))
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Operation", "Parameter A", "Parameter B"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        layout.addWidget(self.table)
+        form = QFormLayout()
+        self.operation = QComboBox()
+        for label, value in (("Trim whitespace","strip"),("Collapse whitespace","collapse_whitespace"),("Remove text","remove"),("Replace text","replace"),("Split and select part","split"),("Lowercase","lower"),("Uppercase","upper"),("Add prefix","prefix"),("Add suffix","suffix")):
+            self.operation.addItem(label,value)
+        self.a = QLineEdit()
+        self.b = QLineEdit()
+        form.addRow("Operation", self.operation)
+        form.addRow("Parameter A", self.a)
+        form.addRow("Parameter B", self.b)
+        layout.addLayout(form)
+        self.operation.currentIndexChanged.connect(self.parameters)
+        bar = QHBoxLayout()
+        for label, action in (("Add", self.add_step),("Remove",self.remove_step),("Up",lambda:self.move(-1)),("Down",lambda:self.move(1))):
+            button = QPushButton(label)
+            button.clicked.connect(action)
+            bar.addWidget(button)
+        layout.addLayout(bar)
+        layout.addWidget(QLabel("Paste a sample extracted value to test cleanup locally:"))
+        self.sample = QPlainTextEdit()
+        self.sample.setMaximumHeight(85)
+        layout.addWidget(self.sample)
+        preview = QPushButton("Preview Cleanup")
+        preview.clicked.connect(self.preview)
+        layout.addWidget(preview)
+        self.result = QPlainTextEdit()
+        self.result.setReadOnly(True)
+        self.result.setMaximumHeight(85)
+        layout.addWidget(self.result)
+        self.message = QLabel("")
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept_field)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.parameters()
+        self.refresh_steps()
+
+    def parameters(self, *_):
+        op = self.operation.currentData()
+        self.a.clear()
+        self.b.clear()
+        self.a.setEnabled(op in ("remove","replace","split","prefix","suffix"))
+        self.b.setEnabled(op in ("replace","split"))
+        self.a.setPlaceholderText("Separator (blank = whitespace)" if op == "split" else "Text")
+        self.b.setPlaceholderText("Index, e.g. 0 or -1" if op == "split" else "Replacement")
+
+    def validated(self, steps):
+        return validate_field(self.name.text(), self.selector.text(), self.attribute.text(), self.as_url.isChecked(), steps)
+
+    def refresh_steps(self):
+        self.table.setRowCount(len(self.steps))
+        for i, step in enumerate(self.steps):
+            for j, key in enumerate(("op","a","b")):
+                self.table.setItem(i,j,QTableWidgetItem(step.get(key,"")))
+        self.result.clear()
+
+    def add_step(self):
+        try:
+            step = {"op":self.operation.currentData(),"a":self.a.text() if self.a.isEnabled() else "", "b":self.b.text() if self.b.isEnabled() else ""}
+            candidate = self.steps + [step]
+            self.validated(candidate)
+            self.steps = candidate
+            self.refresh_steps()
+            self.message.clear()
+        except Exception as exc:
+            self.message.setText(str(exc))
+
+    def remove_step(self):
+        i = self.table.currentRow()
+        if 0 <= i < len(self.steps):
+            del self.steps[i]
+            self.refresh_steps()
+
+    def move(self, delta):
+        i = self.table.currentRow()
+        j = i + delta
+        if 0 <= i < len(self.steps) and 0 <= j < len(self.steps):
+            self.steps[i], self.steps[j] = self.steps[j], self.steps[i]
+            self.refresh_steps()
+            self.table.selectRow(j)
+
+    def preview(self):
+        try:
+            self.validated(self.steps)
+            self.result.setPlainText(apply_transformations(self.sample.toPlainText().strip(), self.steps))
+            self.message.clear()
+        except Exception as exc:
+            self.message.setText(str(exc))
+
+    def accept_field(self):
+        try:
+            self.field = self.validated(self.steps)
+            self.accept()
+        except Exception as exc:
+            self.message.setText(str(exc))

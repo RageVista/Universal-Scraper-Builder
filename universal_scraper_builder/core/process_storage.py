@@ -48,7 +48,7 @@ def decode_process(data):
         for f in fields:
             if not isinstance(f, dict) or any(not isinstance(f.get(k), str) for k in ("name", "selector", "attribute")) or type(f.get("as_url")) is not bool:
                 raise ValueError("Invalid field.")
-            row = validate_field(f["name"], f["selector"], f["attribute"], f["as_url"])
+            row = validate_field(f["name"], f["selector"], f["attribute"], f["as_url"], f.get("transformations", []))
             if row.name == "next_page" or any(old.name == row.name for old in rows):
                 raise ValueError("Duplicate or reserved field name.")
             rows.append(row)
