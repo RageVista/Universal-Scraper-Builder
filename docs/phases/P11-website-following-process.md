@@ -79,3 +79,7 @@ Two-row main navigation keeps all 14 pages accessible without tab scrolling; ful
 ### P11.9 A–C: record quality controls
 
 Per-stage optional skip-empty and required-field filtering before record IDs and dependent URL scheduling. Candidate field-match counts and retained/filtered counts in report and Results summary. Older drafts default to no filtering. Standalone workflow uses same Stage runtime. Connection testing and nested groups remain next increments.
+
+### P11.9 D–E: connection test and parent-group inheritance
+
+User reports 361/361 regression and 21/21 functional checks passed for A–C. Add separate cancellable single-fetch connection test, no automatic fallback or access-control changes. Add optional nearest enclosing parent CSS group and per-field parent scope; preserve flat records, linked stages and pagination. Require child URL where inherited headings alone would otherwise retain placeholder cards. Two-level grouping only. Validation pending.

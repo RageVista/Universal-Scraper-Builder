@@ -23,6 +23,8 @@ class Stage:
     skip_empty_records: bool = False
     required_fields: list = field(default_factory=list)
     report_quality: bool = False
+    parent_group: str = ''
+    inherited_fields: list = field(default_factory=list)
 
 def record_has_value(values):
     return any(str(value).strip() for value in values if value is not None)
@@ -97,6 +99,18 @@ def validate_stages(stages):
             errors.append(f"{label}: request delay must be 0–60 seconds.")
         if type(stage.skip_empty_records) is not bool or type(stage.report_quality) is not bool or not isinstance(stage.required_fields, list) or any(not isinstance(name, str) or name == 'next_page' or name not in stage.config.selectors for name in stage.required_fields):
             errors.append(f'{label}: invalid record quality settings.')
+        try:
+            from soupsieve import compile as compile_selector
+            if not isinstance(stage.parent_group, str) or not isinstance(stage.inherited_fields, list) or any(not isinstance(n, str) or n == 'next_page' or n not in stage.config.selectors for n in stage.inherited_fields):
+                raise ValueError('Invalid inherited fields.')
+            if stage.parent_group:
+                if not stage.config.record_container:
+                    raise ValueError('Parent grouping requires a repeating record container.')
+                compile_selector(stage.parent_group)
+            elif stage.inherited_fields:
+                raise ValueError('Choose a parent group for inherited fields.')
+        except (ValueError, TypeError, SyntaxError) as exc:
+            errors.append(f'{label}: {exc}')
         try:
             if stage.enabled:
                 validate_navigation(stage)
@@ -201,7 +215,7 @@ def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting, s
                         for page in stream:
                             if cancel.is_set():
                                 break
-                            result = page_result(page.html,page.url,stage.config.selectors,stage.config.record_container)
+                            result = page_result(page.html,page.url,stage.config.selectors,stage.config.record_container, parent_group=stage.parent_group, inherited_fields=stage.inherited_fields)
                             pages.append({'url':page.url,'parent_id':parent_id,'errors':result['errors']})
                             for key,message in result['errors'].items():
                                 errors.append({'url':page.url,'field':key,'message':message})
@@ -234,7 +248,7 @@ def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting, s
                     page = fetch_with_recovery(fetcher, url, stage.config.fetch_mode, cancel, throttle, retry_notice)
                     if cancel.is_set():
                         break
-                    result = page_result(page.html, page.url, stage.config.selectors, stage.config.record_container)
+                    result = page_result(page.html, page.url, stage.config.selectors, stage.config.record_container, parent_group=stage.parent_group, inherited_fields=stage.inherited_fields)
                     pages.append({"url":page.url,"parent_id":parent_id,"errors":result["errors"]})
                     for key, message in result["errors"].items():
                         errors.append({"url":page.url,"field":key,"message":message})

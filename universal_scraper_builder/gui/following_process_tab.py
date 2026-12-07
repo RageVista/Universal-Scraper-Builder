@@ -41,6 +41,29 @@ class CaptureInspector(VisualInspector):
     def assign_container(self):
         self.status.setText("Record grouping is not part of this single-page draft yet.")
 
+class ConnectionWorker(QObject):
+    result = Signal(str)
+    finished = Signal()
+
+    def __init__(self, url, mode):
+        super().__init__()
+        self.url, self.mode = url, mode
+        self.cancelled = Event()
+
+    @Slot()
+    def run(self):
+        try:
+            page = fetch(self.url, self.mode, cancel=self.cancelled)
+            status = str(page.status_code) if page.status_code is not None else "not available"
+            self.result.emit(f"Connection retrieved HTML using {self.mode}; HTTP status: {status}; {len(page.html)} characters. Content and access permissions still need review.")
+        except InterruptedError:
+            self.result.emit("Connection test stopped.")
+        except Exception as exc:
+            self.result.emit(f"Connection test failed ({self.mode}): {exc}")
+        finally:
+            self.finished.emit()
+
+
 class FollowingTestWorker(QObject):
     result = Signal(object)
     progress = Signal(object)
@@ -93,8 +116,10 @@ class FollowingProcessTab(QWidget):
         self.load_button.clicked.connect(self.load)
         self.preview_saved_button = QPushButton('Preview Saved Page')
         self.preview_saved_button.clicked.connect(self.preview_saved_page)
+        self.connection_button = QPushButton('Test Website Connection')
+        self.connection_button.clicked.connect(self.test_connection)
         self.url.returnPressed.connect(self.load)
-        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button):
+        for w in (QLabel("URL:"), self.url, QLabel("Script method:"), self.mode, self.load_button, self.connection_button):
             bar.addWidget(w, 1 if w is self.url else 0)
         layout.addLayout(bar)
         config_bar = QHBoxLayout()
@@ -133,8 +158,8 @@ class FollowingProcessTab(QWidget):
         panel = QWidget()
         right = QVBoxLayout(panel)
         right.addWidget(QLabel("Captured fields (single page)"))
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Name", "CSS selector", "Attribute", "Type", "Required"])
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Name", "CSS selector", "Attribute", "Type", "Required", "Scope"])
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -146,6 +171,9 @@ class FollowingProcessTab(QWidget):
         self.required_button = QPushButton("Toggle Required Field")
         self.required_button.clicked.connect(self.toggle_required)
         right.addWidget(self.required_button)
+        self.inherited_button = QPushButton("Toggle Parent Group Field")
+        self.inherited_button.clicked.connect(self.toggle_inherited)
+        right.addWidget(self.inherited_button)
         actions = QHBoxLayout()
         self.remove_button = QPushButton("Remove Field")
         self.remove_button.clicked.connect(self.remove)
@@ -245,6 +273,21 @@ class FollowingProcessTab(QWidget):
         self.clear_container.clicked.connect(self.unset_container)
         record_buttons.addWidget(self.clear_container)
         records_section.addLayout(record_buttons)
+        group_hint = QLabel("Optional: choose an enclosing group for inherited fields (e.g. category heading).")
+        group_hint.setWordWrap(True)
+        records_section.addWidget(group_hint)
+        self.parent_selector = QLineEdit()
+        self.parent_selector.setPlaceholderText("Parent group CSS selector")
+        self.parent_selector.setReadOnly(True)
+        records_section.addWidget(self.parent_selector)
+        parent_buttons = QHBoxLayout()
+        self.use_parent = QPushButton("Use candidate as parent")
+        self.use_parent.clicked.connect(self.set_parent_group)
+        self.clear_parent = QPushButton("Clear parent")
+        self.clear_parent.clicked.connect(self.unset_parent_group)
+        parent_buttons.addWidget(self.use_parent)
+        parent_buttons.addWidget(self.clear_parent)
+        records_section.addLayout(parent_buttons)
         pagination_section = section('3. Pagination')
         self.next_button = QPushButton("Use selected link as Next Page")
         self.next_button.clicked.connect(self.set_next)
@@ -361,13 +404,19 @@ class FollowingProcessTab(QWidget):
             self.plan_output.addTopLevelItem(root)
             root.addChild(QTreeWidgetItem(["Load page" if index == 0 else "Follow URLs", draft.url if index == 0 else draft.source_field]))
             group = QTreeWidgetItem(["For each record" if draft.container else "Extract page fields", draft.container])
-            root.addChild(group)
+            if draft.parent_group:
+                parent_item = QTreeWidgetItem(["For each parent group", draft.parent_group])
+                root.addChild(parent_item)
+                parent_item.addChild(group)
+            else:
+                parent_item = group
+                root.addChild(group)
             if draft.container:
                 group.setData(0, Qt.UserRole, (index, -2))
             for row, field in enumerate(draft.fields):
                 item = QTreeWidgetItem([field.name, field.selector + " · " + field.attribute + (f" · {len(field.transformations)} cleanup steps" if field.transformations else "")])
                 item.setData(0, Qt.UserRole, (index, row))
-                group.addChild(item)
+                (parent_item if field.name in draft.inherited_fields else group).addChild(item)
             if draft.next_selector:
                 next_item = QTreeWidgetItem(["Follow next page", f"{draft.next_selector} · max {draft.max_pages}"])
                 next_item.setData(0, Qt.UserRole, (index, -3))
@@ -382,6 +431,7 @@ class FollowingProcessTab(QWidget):
         self.detail_button.setEnabled(self.active_stage == len(self.drafts)-1 and len(self.drafts) < MAX_STAGES)
         self.remove_stage_button.setEnabled(self.active_stage > 0)
         d = self.drafts[self.active_stage]
+        self.parent_selector.setText(d.parent_group)
         self.pages.blockSignals(True)
         self.pages.setValue(d.max_pages)
         self.pages.blockSignals(False)
@@ -412,8 +462,30 @@ class FollowingProcessTab(QWidget):
         except Exception as exc:
             self.status.setText(str(exc))
 
+    def set_parent_group(self):
+        from soupsieve import compile as compile_selector
+        try:
+            draft = self.drafts[self.active_stage]
+            if not draft.container:
+                raise ValueError("Set the child repeating record first.")
+            selector = self.container_choices.currentData() if self.container_choices.currentText() == self.container_choices.itemText(self.container_choices.currentIndex()) else self.container_choices.currentText()
+            if not selector or selector == draft.container:
+                raise ValueError("Choose an enclosing group distinct from the child record.")
+            compile_selector(selector)
+            draft.parent_group = selector
+            self.refresh()
+        except Exception as exc:
+            self.status.setText(str(exc))
+
+    def unset_parent_group(self):
+        draft = self.drafts[self.active_stage]
+        draft.parent_group = ""
+        draft.inherited_fields.clear()
+        self.refresh()
+
     def unset_container(self):
         self.drafts[self.active_stage].container = ""
+        self.unset_parent_group()
         self.invalidate()
         self.update_plan()
 
@@ -536,6 +608,8 @@ class FollowingProcessTab(QWidget):
         draft = self.drafts[self.active_stage]
         draft.fields.clear()
         draft.required_fields.clear()
+        draft.inherited_fields.clear()
+        draft.parent_group = ""
         draft.container = ""
         draft.next_selector = ""
         draft.max_pages = 1
@@ -707,9 +781,12 @@ class FollowingProcessTab(QWidget):
                 return
             if row >= 0:
                 draft.required_fields = [n for n in draft.required_fields if n != draft.fields[row].name]
+                draft.inherited_fields = [n for n in draft.inherited_fields if n != draft.fields[row].name]
                 del draft.fields[row]
             elif row == -2:
                 draft.container = ""
+                draft.parent_group = ""
+                draft.inherited_fields.clear()
             elif row == -3:
                 draft.next_selector = ""
                 draft.max_pages = 1
@@ -768,8 +845,27 @@ class FollowingProcessTab(QWidget):
         self.refresh()
         self.table.selectRow(row)
 
+    def toggle_inherited(self):
+        if self.thread is not None:
+            return
+        row = self.table.currentRow()
+        draft = self.drafts[self.active_stage]
+        if not draft.parent_group:
+            self.status.setText("Configure a parent group in Process first.")
+            return
+        if not 0 <= row < len(self.fields):
+            return
+        name = self.fields[row].name
+        if name in draft.inherited_fields:
+            draft.inherited_fields.remove(name)
+        else:
+            draft.inherited_fields.append(name)
+        self.refresh()
+        self.table.selectRow(row)
+
     def refresh(self):
         draft = self.drafts[self.active_stage]
+        draft.inherited_fields = [n for n in draft.inherited_fields if n in {f.name for f in self.fields}]
         draft.required_fields = [name for name in draft.required_fields if name in {f.name for f in self.fields}]
         self.skip_empty.blockSignals(True)
         self.skip_empty.setChecked(draft.skip_empty_records)
@@ -777,7 +873,7 @@ class FollowingProcessTab(QWidget):
         self.sidebar.setTabText(1, f"Fields ({len(self.fields)})")
         self.table.setRowCount(len(self.fields))
         for row, field in enumerate(self.fields):
-            for col, value in enumerate((field.name, field.selector, field.attribute, "URL" if field.as_url else "Text", "Yes" if field.name in draft.required_fields else "No")):
+            for col, value in enumerate((field.name, field.selector, field.attribute, "URL" if field.as_url else "Text", "Yes" if field.name in draft.required_fields else "No", "Parent" if field.name in draft.inherited_fields else "Record")):
                 self.table.setItem(row, col, QTableWidgetItem(value))
         self.invalidate()
         self.status.setText(f"{len(self.fields)} named fields. Draft URL: {self.bound_url or 'not captured'}")
@@ -817,6 +913,7 @@ class FollowingProcessTab(QWidget):
                 self.status.setText("A linked field must retain href and URL extraction.")
                 return
             child.source_field = new.name
+        self.drafts[self.active_stage].inherited_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].inherited_fields]
         self.drafts[self.active_stage].required_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].required_fields]
         self.fields[row] = new
         self.refresh()
@@ -834,6 +931,7 @@ class FollowingProcessTab(QWidget):
             new = validate_field(name, old.selector, old.attribute, old.as_url, old.transformations)
             if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
                 raise ValueError("Choose a unique, non-reserved field name.")
+            self.drafts[self.active_stage].inherited_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].inherited_fields]
             self.drafts[self.active_stage].required_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].required_fields]
             self.fields[row] = new
             if self.active_stage+1 < len(self.drafts) and self.drafts[self.active_stage+1].source_field == old.name:
@@ -897,12 +995,46 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.new_process_button, self.skip_empty, self.required_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.connection_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.new_process_button, self.skip_empty, self.required_button, self.inherited_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
         self.sidebar.setTabEnabled(0, not active)
         self.capture_scroll.setEnabled(not active and self.preview_ready)
+
+    def test_connection(self):
+        if self.thread is not None:
+            return
+        try:
+            url = validate_url(self.url.text())
+            from urllib.parse import urlsplit
+            if urlsplit(url).username is not None or urlsplit(url).password is not None:
+                raise ValueError("URLs containing credentials are not supported.")
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        self.worker = ConnectionWorker(url, self.mode.currentData())
+        self.thread = QThread(self)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.result.connect(self.connection_result)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.thread.finished.connect(self.connection_finished)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.busy(True)
+        self.status.setText("Testing website connection…")
+        self.sidebar.setCurrentIndex(2)
+        self.thread.start()
+
+    @Slot(str)
+    def connection_result(self, message):
+        self.status.setText(message)
+
+    def connection_finished(self):
+        self.thread = None
+        self.worker = None
+        self.busy(False)
 
     def test(self):
         if self.thread is not None:

@@ -118,7 +118,7 @@ def extract(html, base_url, selectors):
     return values, errors
 
 
-def extract_records(html, base_url, selectors, container):
+def extract_records(html, base_url, selectors, container, parent_group='', inherited_fields=()):
     soup = BeautifulSoup(html, "html.parser")
     records, errors = [], {}
     try:
@@ -128,21 +128,32 @@ def extract_records(html, base_url, selectors, container):
     if not containers:
         return [], {"record_container": "No matching containers"}
     for node in containers:
+        group = node.find_parent() if parent_group else None
+        if parent_group:
+            import soupsieve
+            while group is not None and not soupsieve.match(parent_group, group):
+                group = group.parent
+            if group is None:
+                errors['parent_group'] = 'Some records have no matching parent group.'
         record = {}
         for role, rule in selectors.items():
             if role == "next_page" or (not _selector_candidates(rule) and not (isinstance(rule, dict) and rule.get("validations"))):
                 continue
-            record[role], _, problems = extract_field(node, role, base_url, rule, grouped=True)
+            scope = group if role in inherited_fields else node
+            if scope is None:
+                record[role] = []
+                continue
+            record[role], _, problems = extract_field(scope, role, base_url, rule, grouped=True)
             if problems:
                 errors[role] = "; ".join(problems)
         records.append(record)
     return records, errors
 
-def page_result(html, url, selectors, container="", diagnostics=False):
+def page_result(html, url, selectors, container="", diagnostics=False, parent_group="", inherited_fields=()):
     data, errors = extract(html, url, selectors)
     result = {"url": url, "data": data, "errors": errors}
     if container.strip():
-        records, record_errors = extract_records(html, url, selectors, container)
+        records, record_errors = extract_records(html, url, selectors, container, parent_group, inherited_fields)
         result["records"] = records
         result["errors"] = {key: value for key, value in errors.items() if key == "next_page"}
         result["errors"].update(record_errors)

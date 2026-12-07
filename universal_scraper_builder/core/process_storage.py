@@ -62,7 +62,13 @@ def decode_process(data):
         required = page.get("required_fields", [])
         if type(skip) is not bool or not isinstance(required, list) or any(not isinstance(n, str) or n not in {r.name for r in rows} for n in required) or len(set(required)) != len(required):
             raise ValueError("Invalid record quality settings.")
-        drafts.append(PageDraft(**{k:page[k] for k in ("name","url","mode","container","next_selector","source_field","max_pages","max_inputs")}, fields=rows, skip_empty_records=skip, required_fields=required))
+        parent_group = page.get('parent_group', '')
+        inherited = page.get('inherited_fields', [])
+        if not isinstance(parent_group, str) or len(parent_group) > 4096 or not isinstance(inherited, list) or any(not isinstance(n, str) or n not in {r.name for r in rows} for n in inherited) or len(set(inherited)) != len(inherited):
+            raise ValueError('Invalid parent group settings.')
+        if parent_group:
+            compile_selector(parent_group)
+        drafts.append(PageDraft(**{k:page[k] for k in ("name","url","mode","container","next_selector","source_field","max_pages","max_inputs")}, fields=rows, skip_empty_records=skip, required_fields=required, parent_group=parent_group, inherited_fields=inherited))
     # Incomplete drafts may be saved. Existing run validation rejects incomplete links.
     return drafts, mode, sample
 
