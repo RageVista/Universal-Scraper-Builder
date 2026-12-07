@@ -18,3 +18,7 @@ Close source application first. Launch the EXE from PowerShell; Settings About s
 PyInstaller documentation: https://pyinstaller.org/en/stable/usage.html and https://pyinstaller.org/en/stable/hooks.html.
 
 For WebEngine troubleshooting, launch the executable with --browser-software to disable browser GPU acceleration. Normal mode remains default; sandbox and HTTPS checks unchanged. The flag may be combined with --data-dir. Progress and renderer diagnostics are logged. Intermittent freezes are not guaranteed resolved.
+
+## RC1 application branding and exporter resources
+
+The build generates a seven-size ICO from the tracked SVG before PyInstaller. The SVG is bundled for Qt and the About screen. Core Python sources are explicitly included for standalone script generation in frozen mode. Verify icon in Explorer, title bar, taskbar and About, and generate/export a teaching script from the packaged GUI. These checks require Windows validation.

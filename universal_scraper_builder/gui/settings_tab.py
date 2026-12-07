@@ -87,6 +87,10 @@ class SettingsTab(QWidget):
         tabs.addTab(self.tables_tab,'Tables')
         about=QWidget()
         form=QFormLayout(about)
+        from PySide6.QtWidgets import QApplication
+        logo=QLabel()
+        logo.setPixmap(QApplication.windowIcon().pixmap(96,96))
+        form.addRow(logo)
         for label,value in [('Application',APP_NAME),('Version',version_string()),('Milestone',MILESTONE),('Runtime','Packaged' if getattr(sys,'frozen',False) else 'Python source'),('Python',platform.python_version()),('Data directory',str(main.db_path.parent))]:
             field=QLineEdit(value)
             field.setReadOnly(True)

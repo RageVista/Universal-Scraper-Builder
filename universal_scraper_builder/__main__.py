@@ -38,7 +38,10 @@ def main(argv=None):
     from PySide6.QtWidgets import QApplication,QMessageBox,QInputDialog,QFileDialog
     from PySide6.QtCore import QStandardPaths
     from .gui.main_window import MainWindow
+    from PySide6.QtGui import QIcon
     app = QApplication(argv)
+    icon = QIcon(str(Path(__file__).with_name('assets') / 'app_icon.svg'))
+    app.setWindowIcon(icon)
     legacy=Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
     try:
         directory=override or default_data_directory(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation))
@@ -65,6 +68,7 @@ def main(argv=None):
     logging.info('Starting %s', version_line())
     logging.info('Runtime frozen=%s; browser GPU disabled=%s', getattr(sys, 'frozen', False), '--disable-gpu' in os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split())
     window = MainWindow(directory / "sites.sqlite3")
+    window.setWindowIcon(icon)
     window.show()
     return app.exec()
 

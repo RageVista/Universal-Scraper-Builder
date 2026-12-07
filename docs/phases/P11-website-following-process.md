@@ -67,3 +67,7 @@ User reports 357 regression tests and 22/29 final functional checks passed. Load
 ### P11.7 and P11.8 sign-off / RC1
 
 User reports 357/357 regression, 24/24 P11.7, 29/29 final functional and 14/14 layout correction checks passed. Three output formats and cleanup reported working. Added context menu for field, repeating group, pagination, linked stage and whole-process removal; confirmations and dependency protection, no disk deletion. New / Clear Process resets draft, output and preview. RC1 version and Windows smoke test expectation updated. New UI and package validation pending; no new automated tests. Stable branches unchanged.
+
+### RC1 sign-off and packaging preparation
+
+User reports 357/357 automated and 24/24 RC1 manual checks passed. Added original vector globe/workflow icon, About branding, multi-size ICO build generation, and packaged core source resources needed by standalone exporters. No new automated tests. Windows build and frozen export validation pending. Stable branches unchanged.
