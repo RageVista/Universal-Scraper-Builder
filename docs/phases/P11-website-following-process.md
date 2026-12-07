@@ -59,3 +59,7 @@ User reports 354/354 regression and 31/31 manual checks passed. JSON evidence to
 ### P11.7 output formatting
 
 Three output formats: staged retains existing report and coverage; combined adds one root record with stage-qualified linked field lists; nested adds recursive child records. All retain original stages for diagnostics and do not discard duplicate or unmatched root records. GUI and standalone share formatter, exported CLI supports --output-format override. Existing config files default to staged. Configuration is pretty-printed in generated Python, runtime remains shared and embedded. Three new tests (357 expected). Windows validation pending.
+
+### P11.8 UI stability correction
+
+User reports 357 regression tests and 22/29 final functional checks passed. Loading a saved process after stopping a run hides the preview splitter pane and leaves old run progress. Keep pane visible with placeholder, disable stale capture until explicit preview, reset old output/progress on successful replacement, prevent splitter collapse and size process tree first column to content. Invalid/cancelled load remains unchanged. Windows retest pending; no new automated tests in this patch.

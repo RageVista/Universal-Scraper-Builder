@@ -77,6 +77,7 @@ class FollowingProcessTab(QWidget):
         self.thread = None
         self.worker = None
         self.inspector = None
+        self.preview_ready = False
         self.run_stages = []
         self.run_stage_index = 0
         self.stopping = False
@@ -111,6 +112,7 @@ class FollowingProcessTab(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
         split = QSplitter()
+        split.setChildrenCollapsible(False)
         self.preview_host = QWidget()
         self.preview_layout = QVBoxLayout(self.preview_host)
         self.placeholder = QLabel("Enter a website URL and click Load Website.")
@@ -253,6 +255,8 @@ class FollowingProcessTab(QWidget):
         self.plan_output = QTreeWidget()
         self.plan_output.setHeaderLabels(['Process step', 'Configuration'])
         self.plan_output.setMinimumHeight(190)
+        self.plan_output.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.plan_output.header().setSectionResizeMode(1, QHeaderView.Stretch)
         self.plan_output.itemDoubleClicked.connect(self.open_step)
         plan.addWidget(self.plan_output, 1)
         self.run_plan = QPushButton("Run Selected Mode")
@@ -352,7 +356,7 @@ class FollowingProcessTab(QWidget):
         self.update_plan()
 
     def selected_link(self):
-        if not self.preview_host.isVisible() or not self.inspector or not self.inspector.inspect_button.isEnabled() or not self.inspector.selected_data.get("attributes", {}).get("href"):
+        if not self.preview_ready or not self.inspector or not self.inspector.inspect_button.isEnabled() or not self.inspector.selected_data.get("attributes", {}).get("href"):
             raise ValueError("Inspect a link with an href first.")
         if self.bound_url != self.inspector.browser.url().toString():
             raise ValueError("Return to the current draft page first.")
@@ -433,10 +437,8 @@ class FollowingProcessTab(QWidget):
         self.container_choices.clear()
         self.container_choices.addItem(draft.container)
         self.refresh()
-        if preview and self.inspector and draft.url:
-            self.preview_host.show()
-            self.capture_scroll.setEnabled(True)
-            self.inspector.navigate(draft.url)
+        if preview and draft.url:
+            self.show_preview(draft.url)
             self.sidebar.setCurrentIndex(0)
 
     def invalidate(self, *_args):
@@ -472,10 +474,15 @@ class FollowingProcessTab(QWidget):
         self.fields = draft.fields
         self.bound_url = url
         self.refresh()
-        self.ensure_inspector()
-        self.preview_host.show()
-        self.capture_scroll.setEnabled(True)
+        self.show_preview(url)
         self.sidebar.setCurrentIndex(0)
+
+    def show_preview(self, url):
+        self.ensure_inspector()
+        self.placeholder.hide()
+        self.inspector.show()
+        self.preview_ready = True
+        self.capture_scroll.setEnabled(True)
         self.inspector.navigate(url)
 
     def ensure_inspector(self):
@@ -501,6 +508,8 @@ class FollowingProcessTab(QWidget):
             self.status.setText("Save failed: " + str(exc))
 
     def open_draft(self):
+        if self.thread is not None:
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Load teaching process", str(self.config_path or self.main.default_export_path("website_process.json")), "Process JSON (*.json)")
         if not path:
             return
@@ -529,10 +538,25 @@ class FollowingProcessTab(QWidget):
         self.config_path = Path(path)
         self.config_label.setText(self.config_path.name)
         self.switch_stage(0, preview=False)
+        self.preview_ready = False
         if self.inspector:
             self.inspector.stop()
-            self.preview_host.hide()
+            self.inspector.hide()
+        self.preview_host.show()
+        self.placeholder.setText('Saved process loaded. Click Preview Saved Page to display the website.')
+        self.placeholder.show()
         self.capture_scroll.setEnabled(False)
+        self.invalidate()
+        self.run_stages = []
+        self.run_stage_index = 0
+        self.stopping = False
+        self.run_outcome = ''
+        self.progress_bar.reset()
+        self.progress_bar.setRange(0, 1)
+        self.progress_bar.setFormat('%p%')
+        self.progress_bar.hide()
+        self.run_status.clear()
+        self.run_status.hide()
         self.sidebar.setCurrentIndex(4)
         self.status.setText("Process loaded. Use Preview Saved Page to inspect, or run/export directly.")
 
@@ -541,14 +565,11 @@ class FollowingProcessTab(QWidget):
         if not draft.url:
             self.status.setText("No saved URL for this stage.")
             return
-        self.ensure_inspector()
-        self.preview_host.show()
-        self.capture_scroll.setEnabled(True)
-        self.inspector.navigate(draft.url)
+        self.show_preview(draft.url)
         self.sidebar.setCurrentIndex(0)
 
     def capture(self, name, selector, attribute, url, as_url):
-        if self.thread is not None or not self.preview_host.isVisible():
+        if self.thread is not None or not self.preview_ready:
             return
         if self.fields and url != self.bound_url:
             self.status.setText("Page changed. Clear fields before capturing from a different URL.")
@@ -694,7 +715,7 @@ class FollowingProcessTab(QWidget):
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
         self.sidebar.setTabEnabled(0, not active)
-        self.capture_scroll.setEnabled(not active and not self.preview_host.isHidden())
+        self.capture_scroll.setEnabled(not active and self.preview_ready)
 
     def test(self):
         if self.thread is not None:
@@ -709,6 +730,7 @@ class FollowingProcessTab(QWidget):
         self.run_stage_index = 0
         self.stopping = False
         self.run_outcome = ''
+        self.progress_bar.setFormat('%p%')
         self.progress_bar.setRange(0, 0)
         self.progress_bar.show()
         self.run_status.setText('Starting process…')
