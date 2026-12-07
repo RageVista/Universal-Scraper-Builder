@@ -119,3 +119,41 @@ class ProcessStorageTests(unittest.TestCase):
         stage = namespace["stages_from_data"](namespace["CONFIG"])[0]
         self.assertEqual(stage.config.selectors["title"]["transformations"],steps)
         self.assertEqual(namespace["page_result"]("<h1>old</h1>",draft.url,stage.config.selectors)["data"],{"title":["new"]})
+
+
+    def test_output_format_persistence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"process.json"
+            drafts = [PageDraft("Directory")]
+            save_process(path,drafts,"full",5,"nested")
+            self.assertEqual(load_process(path,include_output=True),(drafts,"full",5,"nested"))
+            self.assertEqual(load_process(path),(drafts,"full",5))
+
+    def test_output_formats_and_export_parity(self):
+        from universal_scraper_builder.core.process_plan import build_stages
+        from universal_scraper_builder.core.process_output import format_process_report
+        from universal_scraper_builder.core.workflow_export import generate_workflow_script
+        root = PageDraft("Directory","https://example.com/",fields=[validate_field("book","a","href",True)])
+        child = PageDraft("Details","https://example.com/book",fields=[validate_field("title","h1")],source_field="book")
+        stages = build_stages([root,child])
+        report = {"status":"completed","stages":[
+            {"id":stages[0].id,"name":"Directory","records":[{"id":"r1","parent_id":None,"url":root.url,"data":{"book":[child.url]}},{"id":"r2","parent_id":None,"url":root.url,"data":{"book":[]}}]},
+            {"id":stages[1].id,"name":"Details","inputs":1,"processed":1,"errors":[],"records":[{"id":"d1","parent_id":"r1","url":child.url,"data":{"title":["One"]}},{"id":"d2","parent_id":"r1","url":child.url,"data":{"title":["Two"]}}]}]}
+        for mode in ("staged","combined","nested"):
+            expected = format_process_report(report,stages,mode)
+            namespace = {"__name__":"test"}
+            exec(compile(generate_workflow_script(stages,mode),"export.py","exec"),namespace)
+            self.assertEqual(namespace["format_process_report"](report,stages,mode),expected)
+            self.assertEqual(expected["coverage"][0]["discovered"],1)
+            if mode != "staged":
+                self.assertEqual(len(expected["records"]),2)
+        combined = format_process_report(report,stages,"combined")
+        self.assertEqual(combined["records"][0]["linked_fields"]["2:Details:title"],[["One"],["Two"]])
+        nested = format_process_report(report,stages,"nested")
+        self.assertEqual(len(nested["records"][0]["children"]),2)
+        self.assertEqual(nested["records"][1]["children"],[])
+
+    def test_invalid_output_format(self):
+        from universal_scraper_builder.core.process_output import format_process_report
+        with self.assertRaises(ValueError):
+            format_process_report({},[],"invalid")

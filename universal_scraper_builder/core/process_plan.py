@@ -81,33 +81,7 @@ def describe_plan(drafts):
     return "\n".join(lines)
 
 
-def coverage_summary(report, stages):
-    """Count parent-link jobs, not just child records (a child may yield many)."""
-    from .fetch import validate_url
-    rows = {s["id"]: s for s in report["stages"]}
-    summary = []
-    for stage in stages:
-        if not stage.source_stage:
-            continue
-        parent = rows.get(stage.source_stage, {})
-        jobs = set()
-        for record in parent.get("records", []):
-            for value in record["data"].get(stage.source_field, []):
-                try:
-                    jobs.add((validate_url(value), record["id"]))
-                except (ValueError, TypeError, AttributeError):
-                    continue
-        child = rows.get(stage.id, {})
-        # Redirected URLs and pagination may differ from input URLs: report
-        # processed jobs separately, not as a count of successful records.
-        scheduled = child.get("inputs", 0)
-        summary.append({"stage": stage.name, "discovered": len(jobs),
-                        "scheduled": scheduled, "processed": child.get("processed", 0),
-                        "not_scheduled": max(0, len(jobs) - scheduled),
-                        "records": len(child.get("records", [])),
-                        "errors": len(child.get("errors", []))})
-    return summary
-
+from .process_output import coverage_summary
 
 def progress_view(event, stages, stage_index=0):
     """Show actual completed inputs; directory pagination has unknown final size."""

@@ -10,6 +10,8 @@ from .fetch import validate_url
 from .following_process import validate_field
 from .process_plan import PageDraft, MAX_STAGES
 
+from .process_output import OUTPUT_FORMATS
+
 MAX_BYTES = 1024 * 1024
 
 def decode_process(data):
@@ -18,6 +20,8 @@ def decode_process(data):
     mode, sample = data.get("execution"), data.get("sample_size")
     if mode not in ("full", "sample", "directory") or type(sample) is not int or not 1 <= sample <= 1000:
         raise ValueError("Invalid execution settings.")
+    if data.get('output_format', 'staged') not in OUTPUT_FORMATS:
+        raise ValueError('Invalid output format.')
     pages = data.get("pages")
     if not isinstance(pages, list) or not 1 <= len(pages) <= MAX_STAGES:
         raise ValueError("Expected one to five page stages.")
@@ -58,8 +62,8 @@ def decode_process(data):
     # Incomplete drafts may be saved. Existing run validation rejects incomplete links.
     return drafts, mode, sample
 
-def save_process(path, drafts, execution, sample_size):
-    data = {"version":1,"pages":[asdict(d) for d in drafts],"execution":execution,"sample_size":sample_size}
+def save_process(path, drafts, execution, sample_size, output_format='staged'):
+    data = {"version":1,"pages":[asdict(d) for d in drafts],"execution":execution,"sample_size":sample_size,"output_format":output_format}
     decode_process(data)
     payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
     if len(payload) > MAX_BYTES:
@@ -75,9 +79,11 @@ def save_process(path, drafts, execution, sample_size):
         if temp is not None:
             temp.unlink(missing_ok=True)
 
-def load_process(path):
+def load_process(path, include_output=False):
     with Path(path).open("rb") as stream:
         payload = stream.read(MAX_BYTES + 1)
     if len(payload) > MAX_BYTES:
         raise ValueError("Process configuration exceeds 1 MiB.")
-    return decode_process(json.loads(payload.decode("utf-8")))
+    data = json.loads(payload.decode("utf-8"))
+    decoded = decode_process(data)
+    return (*decoded, data.get("output_format", "staged")) if include_output else decoded

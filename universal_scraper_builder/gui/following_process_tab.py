@@ -14,6 +14,7 @@ from .visual_inspector import VisualInspector
 from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary, progress_view, MAX_STAGES
 from ..core.workflow import run_workflow
 from ..core.process_storage import save_process, load_process
+from ..core.process_output import format_process_report
 from ..core.transformations import apply_transformations
 from ..core.workflow_export import generate_workflow_script
 from urllib.parse import urljoin
@@ -46,16 +47,17 @@ class FollowingTestWorker(QObject):
     failed = Signal(str)
     finished = Signal()
 
-    def __init__(self, config):
+    def __init__(self, config, output_format='staged'):
         super().__init__()
         self.config = config
+        self.output_format = output_format
         self.cancelled = Event()
 
     @Slot()
     def run(self):
         try:
             report = run_workflow(self.config, self.cancelled, monitor=self.progress.emit)
-            report['coverage'] = coverage_summary(report, self.config)
+            report = format_process_report(report, self.config, self.output_format)
             self.result.emit(report)
         except InterruptedError:
             pass
@@ -178,6 +180,12 @@ class FollowingProcessTab(QWidget):
         self.sidebar.addTab(results_panel, "Results")
         code_panel = QWidget()
         code_layout = QVBoxLayout(code_panel)
+        self.output_format = QComboBox()
+        self.output_format.addItem("Separate stages (diagnostic report)", "staged")
+        self.output_format.addItem("Combined root records", "combined")
+        self.output_format.addItem("Nested records and linked details", "nested")
+        code_layout.addWidget(QLabel("Run / export JSON format"))
+        code_layout.addWidget(self.output_format)
         code_layout.addWidget(self.code_button)
         code_layout.addWidget(self.export_button)
         self.code_output = QPlainTextEdit()
@@ -271,6 +279,7 @@ class FollowingProcessTab(QWidget):
         self.run_status.hide()
         layout.addWidget(self.run_status)
         self.mode.currentIndexChanged.connect(self.mode_changed)
+        self.output_format.currentIndexChanged.connect(self.invalidate)
 
     def execution_changed(self, *_args):
         self.sample_size.setEnabled(self.execution.currentData() == "sample")
@@ -484,7 +493,7 @@ class FollowingProcessTab(QWidget):
         if not path:
             return
         try:
-            save_process(path, self.drafts, self.execution.currentData(), self.sample_size.value())
+            save_process(path, self.drafts, self.execution.currentData(), self.sample_size.value(), self.output_format.currentData())
             self.config_path = Path(path)
             self.config_label.setText(self.config_path.name)
             self.status.setText("Process saved: " + path)
@@ -496,7 +505,7 @@ class FollowingProcessTab(QWidget):
         if not path:
             return
         try:
-            drafts, mode, sample = load_process(path)
+            drafts, mode, sample, output_format = load_process(path, include_output=True)
         except Exception as exc:
             self.status.setText("Load failed: " + str(exc))
             return
@@ -516,6 +525,7 @@ class FollowingProcessTab(QWidget):
         self.execution.blockSignals(False)
         self.sample_size.blockSignals(False)
         self.sample_size.setEnabled(mode == "sample")
+        self.output_format.setCurrentIndex(self.output_format.findData(output_format))
         self.config_path = Path(path)
         self.config_label.setText(self.config_path.name)
         self.switch_stage(0, preview=False)
@@ -658,7 +668,7 @@ class FollowingProcessTab(QWidget):
         return build_stages(self.drafts, self.execution.currentData(), self.sample_size.value())
 
     def script(self):
-        return generate_workflow_script(self.config())
+        return generate_workflow_script(self.config(), self.output_format.currentData())
 
     def generate(self):
         try:
@@ -679,7 +689,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
@@ -703,7 +713,7 @@ class FollowingProcessTab(QWidget):
         self.progress_bar.show()
         self.run_status.setText('Starting process…')
         self.run_status.show()
-        self.worker = FollowingTestWorker(config)
+        self.worker = FollowingTestWorker(config, self.output_format.currentData())
         self.thread = QThread(self)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)

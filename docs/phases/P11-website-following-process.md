@@ -51,3 +51,11 @@ User reports 350/350 regression and 23/23 manual checks passed, including indepe
 ### P11.6 field properties and cleanup
 
 Edit name, selector, attribute, URL flag and up to 20 ordered built-in cleanup operations; manual sample preview; no custom code. Existing rename retains cleanup, linked URL type protected. Version 1 saved drafts remain readable; optional transformations stored and passed to shared workflow runtime and standalone workflow export. Legacy single-page generator rejects cleanup rather than silently ignoring it. Four tests added (354 expected). Automatic duplicate-prefix removal, live DOM preview and label-based table matching remain pending. Windows validation pending.
+
+### P11.6 sign-off
+
+User reports 354/354 regression and 31/31 manual checks passed. JSON evidence to follow.
+
+### P11.7 output formatting
+
+Three output formats: staged retains existing report and coverage; combined adds one root record with stage-qualified linked field lists; nested adds recursive child records. All retain original stages for diagnostics and do not discard duplicate or unmatched root records. GUI and standalone share formatter, exported CLI supports --output-format override. Existing config files default to staged. Configuration is pretty-printed in generated Python, runtime remains shared and embedded. Three new tests (357 expected). Windows validation pending.
