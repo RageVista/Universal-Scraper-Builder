@@ -83,3 +83,27 @@ class ProcessPlanTests(unittest.TestCase):
         from universal_scraper_builder.core.workflow_export import generate_workflow_script
         root = PageDraft("Directory", URL, fields=[validate_field("title", "h3")], container="article")
         compile(generate_workflow_script(build_stages([root])), "export.py", "exec")
+
+
+    def test_full_and_sample_limits(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages
+        root = PageDraft("Directory", URL, fields=[validate_field("book_url", "h3 a", "href", True)])
+        child = PageDraft("Details", URL, fields=[validate_field("title", "h1")], source_field="book_url")
+        self.assertEqual(build_stages([root, child])[1].max_inputs, 1000)
+        self.assertEqual(build_stages([root, child], "sample", 5)[1].max_inputs, 5)
+        self.assertEqual(len(build_stages([root, child], "directory")), 1)
+
+    def test_coverage_reports_skipped(self):
+        from universal_scraper_builder.core.process_plan import PageDraft, build_stages, coverage_summary
+        root = PageDraft("Directory", URL, fields=[validate_field("book_url", "h3 a", "href", True)])
+        child = PageDraft("Details", URL, fields=[validate_field("title", "h1")], source_field="book_url")
+        stages = build_stages([root, child], "sample", 5)
+        records = [{"id": str(i), "data": {"book_url": [URL+str(i)]}} for i in range(60)]
+        report = {"stages": [{"id": stages[0].id, "records": records}, {"id": stages[1].id, "inputs": 5, "processed": 5, "records": [{}]*5}]}
+        self.assertEqual(coverage_summary(report, stages)[0]["not_scheduled"], 55)
+
+    def test_table_specific_row_selector(self):
+        from universal_scraper_builder.core.analyzer import page_result
+        html = "<table class='table'><tr><th>UPC</th><td>abc</td></tr><tr><th>Stock</th><td>22</td></tr></table>"
+        rules = {"UPC": {"selector": "table.table tr:nth-child(1) > td:nth-child(2)", "attribute": "text"}, "stock": {"selector": "table.table tr:nth-child(2) > td:nth-child(2)", "attribute": "text"}}
+        self.assertEqual(page_result(html, URL, rules)["data"], {"UPC": ["abc"], "stock": ["22"]})

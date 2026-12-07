@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineE
 from ..core.fetch import fetch, validate_url
 from ..core.following_process import validate_field, make_config, extract_named, generate_named_script
 from .visual_inspector import VisualInspector
-from ..core.process_plan import PageDraft, build_stages, describe_plan
+from ..core.process_plan import PageDraft, build_stages, describe_plan, coverage_summary
 from ..core.workflow import run_workflow
 from ..core.workflow_export import generate_workflow_script
 from urllib.parse import urljoin
@@ -52,6 +52,7 @@ class FollowingTestWorker(QObject):
     def run(self):
         try:
             report = run_workflow(self.config, self.cancelled)
+            report['coverage'] = coverage_summary(report, self.config)
             self.result.emit(report)
         except InterruptedError:
             pass
@@ -117,7 +118,7 @@ class FollowingProcessTab(QWidget):
         actions.addWidget(self.remove_button)
         actions.addWidget(self.clear_button)
         right.addLayout(actions)
-        self.test_button = QPushButton("Test Fields")
+        self.test_button = QPushButton("Run Selected Mode")
         self.test_button.clicked.connect(self.test)
         self.stop_button = QPushButton("Stop Test")
         self.stop_button.clicked.connect(self.stop)
@@ -186,14 +187,28 @@ class FollowingProcessTab(QWidget):
         plan.addWidget(self.detail_button)
         self.inputs = QSpinBox()
         self.inputs.setRange(1, 1000)
-        self.inputs.setValue(5)
+        self.inputs.setValue(1000)
         self.inputs.valueChanged.connect(self.set_limits)
-        plan.addWidget(QLabel("Maximum detail inputs"))
+        plan.addWidget(QLabel("Detail safety cap (maximum URLs)"))
         plan.addWidget(self.inputs)
+        self.execution = QComboBox()
+        self.execution.addItem("Follow all discovered URLs (up to safety cap)", "full")
+        self.execution.addItem("Test a sample of detail URLs", "sample")
+        self.execution.addItem("Directory only", "directory")
+        self.sample_size = QSpinBox()
+        self.sample_size.setRange(1, 1000)
+        self.sample_size.setValue(5)
+        self.sample_size.setEnabled(False)
+        plan.addWidget(QLabel("Run / export mode"))
+        plan.addWidget(self.execution)
+        plan.addWidget(QLabel("Sample size (detail URLs)"))
+        plan.addWidget(self.sample_size)
+        self.execution.currentIndexChanged.connect(self.execution_changed)
+        self.sample_size.valueChanged.connect(self.execution_changed)
         self.plan_output = QPlainTextEdit()
         self.plan_output.setReadOnly(True)
         plan.addWidget(self.plan_output, 1)
-        self.run_plan = QPushButton("Test Full Process")
+        self.run_plan = QPushButton("Run Selected Mode")
         self.run_plan.clicked.connect(self.test)
         plan.addWidget(self.run_plan)
         plan_scroll = QScrollArea()
@@ -210,13 +225,18 @@ class FollowingProcessTab(QWidget):
         layout.addWidget(self.status)
         self.mode.currentIndexChanged.connect(self.mode_changed)
 
+    def execution_changed(self, *_args):
+        self.sample_size.setEnabled(self.execution.currentData() == "sample")
+        self.invalidate()
+        self.update_plan()
+
     def mode_changed(self, *_args):
         self.drafts[self.active_stage].mode = self.mode.currentData()
         self.invalidate()
         self.update_plan()
 
     def update_plan(self):
-        self.plan_output.setPlainText(describe_plan(self.drafts))
+        self.plan_output.setPlainText(describe_plan(self.drafts) + "\nRun/export: " + self.execution.currentText() + (f" ({self.sample_size.value()} sample URLs)" if self.execution.currentData() == "sample" else ""))
         old = self.follow_field.currentText()
         self.follow_field.clear()
         self.follow_field.addItems([f.name for f in self.drafts[0].fields if f.as_url and f.attribute == "href"])
@@ -419,7 +439,7 @@ class FollowingProcessTab(QWidget):
             self.refresh()
 
     def config(self):
-        return build_stages(self.drafts)
+        return build_stages(self.drafts, self.execution.currentData(), self.sample_size.value())
 
     def script(self):
         return generate_workflow_script(self.config())
@@ -469,13 +489,14 @@ class FollowingProcessTab(QWidget):
         self.thread.finished.connect(self.finished)
         self.thread.finished.connect(self.thread.deleteLater)
         self.busy(True)
-        self.status.setText("Testing full process...")
+        self.status.setText("Running " + self.execution.currentText() + "...")
         self.sidebar.setCurrentIndex(2)
         self.thread.start()
 
     def show_result(self, result):
         self.output.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
-        self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]))
+        coverage = result.get("coverage", [])
+        self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]) + "".join(f" | {c[\'stage\']}: {c[\'scheduled\']}/{c[\'discovered\']} URLs scheduled, {c[\'not_scheduled\']} skipped by limit" for c in coverage))
 
     def show_error(self, error):
         self.status.setText("Test failed: " + error)

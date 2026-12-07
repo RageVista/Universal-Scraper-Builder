@@ -82,7 +82,28 @@ INSTALL = r"""
             scoped = (anchor.id ? '#' + CSS.escape(anchor.id) : simple(anchor)) +
                 ' > ' + parts.join(' > ');
         }
-        const options = {repeating, scoped, unique:unique(el)};
+        // Table values are identified by their row header where possible.
+        // CSS :has is usable by both Chromium and SoupSieve; use a unique
+        // header-row structural selector only when it actually matches el.
+        let tableValue = '';
+        let rowLabel = '';
+        const cell = el.closest('td');
+        if (cell && cell === el && cell.parentElement.localName === 'tr') {
+            const row = cell.parentElement;
+            const header = Array.from(row.children).find(c => c.localName === 'th');
+            if (header) {
+                rowLabel = (header.innerText || header.textContent || '').trim();
+                const table = row.closest('table');
+                if (table) {
+                    const index = Array.from(row.parentElement.children).indexOf(row) + 1;
+                    const col = Array.from(row.children).indexOf(cell) + 1;
+                    const candidate = simple(table) + ' tr:nth-child(' + index + ') > td:nth-child(' + col + ')';
+                    const matches = document.querySelectorAll(candidate);
+                    if (matches.length === 1 && matches[0] === el) tableValue = candidate;
+                }
+            }
+        }
+        const options = {repeating, scoped, unique:unique(el), table:tableValue || unique(el)};
         const selector = options[state.mode] || repeating;
         const attributes = Object.fromEntries(Array.from(el.attributes).map(a => [a.name,a.value]));
         const hierarchy = [];
@@ -100,7 +121,7 @@ INSTALL = r"""
         const result = state.select(selector);
         state.result = JSON.stringify({serial:++state.serial, tag:el.localName, selector, attributes,
             hierarchy:hierarchy.join(' > '), text:(el.innerText || el.textContent || '').trim().slice(0,4000),
-            count:result.count, containers});
+            count:result.count, containers, rowLabel, tableValue});
     };
     state.move = direction => {
         const el = state.current;
@@ -188,6 +209,8 @@ class VisualInspector(QWidget):
         self.selector_mode.addItem("Repeating elements", "repeating")
         self.selector_mode.addItem("Container-specific", "scoped")
         self.selector_mode.addItem("Unique element", "unique")
+        if custom_fields:
+            self.selector_mode.addItem("Table value (specific row)", "table")
         self.selector_mode.currentIndexChanged.connect(self.change_mode)
         form.addWidget(self.selector_mode)
         form.addWidget(QLabel("CSS selector (editable)"))
@@ -394,6 +417,10 @@ class VisualInspector(QWidget):
         self.selector.setText(result["selector"])
         previous_attribute = self.attribute.currentText() if self.selected_data.get("hierarchy") == result.get("hierarchy") else ("text" if self.custom_fields else "auto")
         self.selected_data = result
+        if self.custom_fields and result.get("tableValue") and self.selector_mode.currentData() == "repeating":
+            self.selector_mode.setCurrentIndex(self.selector_mode.findData("table"))
+            self.assign_button.setEnabled(False)
+            return
         self.hierarchy.setText(result.get("hierarchy", ""))
         self.tag_label.setText("HTML tag: " + result["tag"])
         self.count_label.setText("Matches: " + str(result["count"]))
@@ -408,7 +435,7 @@ class VisualInspector(QWidget):
         self.update_value()
         if self.custom_fields:
             self.assign_button.setEnabled(True)
-        self.status.setText(f'{result["count"]} matching elements')
+        self.status.setText(f'{result["count"]} matching elements' + (f" — table row: {result.get(\'rowLabel\')}" if self.custom_fields and result.get("rowLabel") else ""))
 
     def choose_attribute(self, row, _column):
         self.attribute.setCurrentText(self.details.item(row, 0).text())
