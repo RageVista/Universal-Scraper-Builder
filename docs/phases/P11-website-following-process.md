@@ -87,3 +87,7 @@ User reports 361/361 regression and 21/21 functional checks passed for A–C. Ad
 ### P11.9 final sign-off — 7 December 2026
 
 User reports 365/365 regression tests passed (19.450 seconds), D–E functioning, and all 16 final packaging checks passed: Windows build, icon, two-row navigation, grouped Process layout, saved preview placement, connection testing, empty/required filtering, parent inheritance, quality statistics, saved configurations, standalone export and execution, existing Books workflow, isolated Windows smoke test, normal shutdown and no unexpected Python exceptions. Tested application revision: `0152e51a35908c1192483e802dee0f1578474180`. The reported checks were performed by the user, not independently rerun by the assistant. Isolated smoke testing is on the user's machine, not independent clean-machine certification. P11.9 implementation and validation complete; integrate by fast-forward into dev. Version remains 1.1.0-rc1 until final release preparation. Main, tags and public binaries unchanged.
+
+### Final 1.1.0 sign-off — 7 December 2026
+
+All 14 final release checks reported passed, including 365 regression tests and verified local distribution checksum. See [P11 release validation](../releases/P11-validation.md). User approved stable promotion and v1.1.0 tag, with no public binary publication. P11 development complete.

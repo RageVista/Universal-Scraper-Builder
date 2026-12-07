@@ -16,7 +16,7 @@ This section records why features were built, how to reproduce tests, and what w
 | [P8](phases/P08-integration.md) | Portable integration drafts and offline review | Tested milestone; merged into dev |
 | [P9](phases/P09-gui-settings.md) | GUI improvements and settings | Validated; merged into dev |
 | [P10](phases/P10-release-packaging.md) | Release and executable packaging | Version 1.0.0 validated; development complete |
-| [P11](phases/P11-website-following-process.md) | Website Following Process | RC validated; merged into dev; final release verification pending |
+| [P11](phases/P11-website-following-process.md) | Website Following Process | Version 1.1.0 validated; development complete |
 
 ![Roadmap](images/roadmap.svg)
 
