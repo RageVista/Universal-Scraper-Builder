@@ -75,3 +75,7 @@ User reports 357/357 automated and 24/24 RC1 manual checks passed. Added origina
 ### RC1 layout refinement
 
 Two-row main navigation keeps all 14 pages accessible without tab scrolling; full names and existing indices remain unchanged. Process controls grouped into six sections, compact two-line pagination, shorter labels and visible right-click hint. No extraction or configuration schema changes. Windows GUI and packaging retest pending.
+
+### P11.9 A–C: record quality controls
+
+Per-stage optional skip-empty and required-field filtering before record IDs and dependent URL scheduling. Candidate field-match counts and retained/filtered counts in report and Results summary. Older drafts default to no filtering. Standalone workflow uses same Stage runtime. Connection testing and nested groups remain next increments.

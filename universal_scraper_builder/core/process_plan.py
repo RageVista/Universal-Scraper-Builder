@@ -18,6 +18,8 @@ class PageDraft:
     max_pages: int = 1
     source_field: str = ""
     max_inputs: int = 1000
+    skip_empty_records: bool = False
+    required_fields: list = field(default_factory=list)
 
 def build_stages(drafts, execution='full', sample_limit=5):
     if execution not in ('full', 'sample', 'directory'):
@@ -55,7 +57,8 @@ def build_stages(drafts, execution='full', sample_limit=5):
                       draft.max_pages, record_container=draft.container),
                       source_stage=stages[-1].id if index else "",
                       source_field=draft.source_field if index else "",
-                      max_inputs=(min(sample_limit, draft.max_inputs) if execution == 'sample' else draft.max_inputs) if index else 1, workers=1, request_delay=1.0)
+                      max_inputs=(min(sample_limit, draft.max_inputs) if execution == 'sample' else draft.max_inputs) if index else 1, workers=1, request_delay=1.0, skip_empty_records=draft.skip_empty_records,
+                      required_fields=list(draft.required_fields), report_quality=True)
         stages.append(stage)
     errors = validate_stages(stages)
     if errors:

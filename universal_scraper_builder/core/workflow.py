@@ -20,6 +20,33 @@ class Stage:
     workers: int = 5
     request_delay: float = 0.5
     navigation: dict = field(default_factory=dict)
+    skip_empty_records: bool = False
+    required_fields: list = field(default_factory=list)
+    report_quality: bool = False
+
+def record_has_value(values):
+    return any(str(value).strip() for value in values if value is not None)
+
+def record_quality(records, fields, skip_empty=False, required=()):
+    """Measure candidate records before optional filtering, preserving order."""
+    counts = {name: 0 for name in fields}
+    kept = []
+    empty = missing = 0
+    for record in records:
+        data = record["data"]
+        present = {name for name, values in data.items() if record_has_value(values)}
+        for name in counts:
+            counts[name] += name in present
+        if not present:
+            empty += 1
+        if any(name not in present for name in required):
+            missing += 1
+        if (skip_empty and not present) or any(name not in present for name in required):
+            continue
+        kept.append(record)
+    return kept, {"candidates": len(records), "retained": len(kept),
+                  "empty": empty, "missing_required": missing,
+                  "filtered": len(records)-len(kept), "field_matches": counts}
 
 def snapshot(config, name):
     return Stage(name=name, config=deepcopy(config))
@@ -68,6 +95,8 @@ def validate_stages(stages):
             errors.append(f"{label}: workers must be 1–10.")
         if not math.isfinite(stage.request_delay) or not 0 <= stage.request_delay <= 60:
             errors.append(f"{label}: request delay must be 0–60 seconds.")
+        if type(stage.skip_empty_records) is not bool or type(stage.report_quality) is not bool or not isinstance(stage.required_fields, list) or any(not isinstance(name, str) or name == 'next_page' or name not in stage.config.selectors for name in stage.required_fields):
+            errors.append(f'{label}: invalid record quality settings.')
         try:
             if stage.enabled:
                 validate_navigation(stage)
@@ -252,13 +281,18 @@ def _run_workflow(stages, cancel, progress, fetcher, monitor, resume, waiting, s
                         monitor({"kind":"worker","slot":slot,"status":"Stopped" if cancel.is_set() else ("Error" if errors else "Idle"),"url":jobs[index][0],"input":index+1})
                         monitor({"kind":"progress","done":entry["processed"],"total":len(jobs)})
                         submit(slot)
+        candidates = []
         for index in sorted(completed):
             pages, records, errors = completed[index]
             entry["pages"].extend(pages)
             entry["errors"].extend(errors)
-            for record in records:
-                record["id"] = f"{stage.id}:{len(out)+1}"
-                out.append(record)
+            candidates.extend(records)
+        if stage.report_quality or stage.skip_empty_records or stage.required_fields:
+            candidates, quality = record_quality(candidates, [name for name in stage.config.selectors if name != "next_page"], stage.skip_empty_records, stage.required_fields)
+            entry["quality"] = quality
+        for record in candidates:
+            record["id"] = f"{stage.id}:{len(out)+1}"
+            out.append(record)
         stage_finished({"kind":"stage_end","name":stage.name,"stage_id":stage.id,
                         "status":"stopped" if cancel.is_set() else ("completed with errors" if entry["errors"] else "completed"),
                         "done":entry["processed"],"total":len(jobs)})

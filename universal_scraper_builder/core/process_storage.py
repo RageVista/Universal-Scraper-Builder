@@ -58,7 +58,11 @@ def decode_process(data):
             rows.append(row)
         if not i and page["source_field"]:
             raise ValueError("Directory cannot follow another stage.")
-        drafts.append(PageDraft(**{k:page[k] for k in ("name","url","mode","container","next_selector","source_field","max_pages","max_inputs")}, fields=rows))
+        skip = page.get("skip_empty_records", False)
+        required = page.get("required_fields", [])
+        if type(skip) is not bool or not isinstance(required, list) or any(not isinstance(n, str) or n not in {r.name for r in rows} for n in required) or len(set(required)) != len(required):
+            raise ValueError("Invalid record quality settings.")
+        drafts.append(PageDraft(**{k:page[k] for k in ("name","url","mode","container","next_selector","source_field","max_pages","max_inputs")}, fields=rows, skip_empty_records=skip, required_fields=required))
     # Incomplete drafts may be saved. Existing run validation rejects incomplete links.
     return drafts, mode, sample
 

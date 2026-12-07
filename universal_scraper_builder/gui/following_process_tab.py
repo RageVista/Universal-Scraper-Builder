@@ -133,13 +133,19 @@ class FollowingProcessTab(QWidget):
         panel = QWidget()
         right = QVBoxLayout(panel)
         right.addWidget(QLabel("Captured fields (single page)"))
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Name", "CSS selector", "Attribute", "Type"])
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Name", "CSS selector", "Attribute", "Type", "Required"])
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         right.addWidget(self.table)
+        self.skip_empty = QCheckBox("Skip completely empty records")
+        self.skip_empty.toggled.connect(self.quality_changed)
+        right.addWidget(self.skip_empty)
+        self.required_button = QPushButton("Toggle Required Field")
+        self.required_button.clicked.connect(self.toggle_required)
+        right.addWidget(self.required_button)
         actions = QHBoxLayout()
         self.remove_button = QPushButton("Remove Field")
         self.remove_button.clicked.connect(self.remove)
@@ -180,6 +186,9 @@ class FollowingProcessTab(QWidget):
         self.output.setReadOnly(True)
         results_panel = QWidget()
         results_layout = QVBoxLayout(results_panel)
+        self.quality_label = QLabel("")
+        self.quality_label.setWordWrap(True)
+        results_layout.addWidget(self.quality_label)
         results_layout.addWidget(self.output, 1)
         self.results_stop = QPushButton("Stop Test")
         self.results_stop.clicked.connect(self.stop)
@@ -501,6 +510,7 @@ class FollowingProcessTab(QWidget):
             self.sidebar.setCurrentIndex(0)
 
     def invalidate(self, *_args):
+        self.quality_label.clear()
         self.output.clear()
         self.code_output.clear()
 
@@ -525,6 +535,7 @@ class FollowingProcessTab(QWidget):
             self.stage_choice.blockSignals(False)
         draft = self.drafts[self.active_stage]
         draft.fields.clear()
+        draft.required_fields.clear()
         draft.container = ""
         draft.next_selector = ""
         draft.max_pages = 1
@@ -695,6 +706,7 @@ class FollowingProcessTab(QWidget):
             if QMessageBox.question(self, "Delete process step?", message) != QMessageBox.Yes:
                 return
             if row >= 0:
+                draft.required_fields = [n for n in draft.required_fields if n != draft.fields[row].name]
                 del draft.fields[row]
             elif row == -2:
                 draft.container = ""
@@ -737,11 +749,35 @@ class FollowingProcessTab(QWidget):
         self.inspector.field_name.clear()
         self.inspector.status.setText(f'Added field: {field.name}. Click another element or choose another attribute.')
 
+    def quality_changed(self, checked):
+        self.drafts[self.active_stage].skip_empty_records = checked
+        self.invalidate()
+
+    def toggle_required(self):
+        if self.thread is not None:
+            return
+        row = self.table.currentRow()
+        if not 0 <= row < len(self.fields):
+            return
+        names = self.drafts[self.active_stage].required_fields
+        name = self.fields[row].name
+        if name in names:
+            names.remove(name)
+        else:
+            names.append(name)
+        self.refresh()
+        self.table.selectRow(row)
+
     def refresh(self):
+        draft = self.drafts[self.active_stage]
+        draft.required_fields = [name for name in draft.required_fields if name in {f.name for f in self.fields}]
+        self.skip_empty.blockSignals(True)
+        self.skip_empty.setChecked(draft.skip_empty_records)
+        self.skip_empty.blockSignals(False)
         self.sidebar.setTabText(1, f"Fields ({len(self.fields)})")
         self.table.setRowCount(len(self.fields))
         for row, field in enumerate(self.fields):
-            for col, value in enumerate((field.name, field.selector, field.attribute, "URL" if field.as_url else "Text")):
+            for col, value in enumerate((field.name, field.selector, field.attribute, "URL" if field.as_url else "Text", "Yes" if field.name in draft.required_fields else "No")):
                 self.table.setItem(row, col, QTableWidgetItem(value))
         self.invalidate()
         self.status.setText(f"{len(self.fields)} named fields. Draft URL: {self.bound_url or 'not captured'}")
@@ -781,6 +817,7 @@ class FollowingProcessTab(QWidget):
                 self.status.setText("A linked field must retain href and URL extraction.")
                 return
             child.source_field = new.name
+        self.drafts[self.active_stage].required_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].required_fields]
         self.fields[row] = new
         self.refresh()
         self.table.selectRow(row)
@@ -797,6 +834,7 @@ class FollowingProcessTab(QWidget):
             new = validate_field(name, old.selector, old.attribute, old.as_url, old.transformations)
             if new.name == "next_page" or any(f.name == new.name for i, f in enumerate(self.fields) if i != row):
                 raise ValueError("Choose a unique, non-reserved field name.")
+            self.drafts[self.active_stage].required_fields = [new.name if n == old.name else n for n in self.drafts[self.active_stage].required_fields]
             self.fields[row] = new
             if self.active_stage+1 < len(self.drafts) and self.drafts[self.active_stage+1].source_field == old.name:
                 self.drafts[self.active_stage+1].source_field = new.name
@@ -859,7 +897,7 @@ class FollowingProcessTab(QWidget):
             self.status.setText(str(exc))
 
     def busy(self, active):
-        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.new_process_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
+        for widget in (self.url, self.mode, self.load_button, self.preview_saved_button, self.save_config_button, self.open_config_button, self.new_process_button, self.skip_empty, self.required_button, self.remove_button, self.clear_button, self.edit_button, self.properties_button, self.output_format, self.up_button, self.down_button, self.test_button, self.code_button, self.export_button, self.preview_host, self.capture_scroll, self.plan_panel):
             widget.setEnabled(not active)
         self.stop_button.setEnabled(active)
         self.results_stop.setEnabled(active)
@@ -917,6 +955,16 @@ class FollowingProcessTab(QWidget):
         self.run_outcome = result['status']
         self.run_status.setText(f"{self.run_outcome.capitalize()} — {sum(len(s['pages']) for s in result['stages'])} pages, {sum(len(s['records']) for s in result['stages'])} records, {sum(len(s['errors']) for s in result['stages'])} errors")
         self.output.setPlainText(json.dumps(result, ensure_ascii=False, indent=2))
+        summaries = []
+        for stage in result["stages"]:
+            q = stage.get("quality")
+            if q is not None:
+                summaries.append(f"{stage['name']}: {q['retained']}/{q['candidates']} retained; {q['empty']} empty; {q['filtered']} filtered.")
+                summaries.append("Field matches: " + ", ".join(f"{name}: {count}/{q['candidates']}" for name,count in q["field_matches"].items()))
+                missing = [name for name,count in q["field_matches"].items() if count == 0]
+                if missing:
+                    summaries.append("No values: " + ", ".join(missing))
+        self.quality_label.setText("\n".join(summaries))
         coverage = result.get("coverage", [])
         self.status.setText(result["status"] + ". " + ", ".join(f"{s['name']}: {len(s['records'])} records, {len(s['errors'])} errors" for s in result["stages"]) + "".join(f" | {c['stage']}: {c['scheduled']}/{c['discovered']} URLs scheduled, {c['not_scheduled']} skipped by limit" for c in coverage))
 
